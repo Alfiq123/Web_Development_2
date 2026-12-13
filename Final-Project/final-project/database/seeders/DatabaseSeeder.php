@@ -2,24 +2,41 @@
 
 namespace Database\Seeders;
 
+use App\Models\Category;
 use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
-
-    /**
-     * Seed the application's database.
-     */
     public function run(): void
     {
-        // User::factory(10)->create();
+        // Akun admin. 'role' tidak ada di $fillable, jadi pakai unguarded().
+        User::unguarded(function () {
+            User::updateOrCreate(
+                ['email' => 'admin@galeri.test'],
+                [
+                    'name' => 'Admin Galeri',
+                    'npm' => '10000001',
+                    'telepon' => '0812-0000-0000-0001',
+                    'password' => 'password123',
+                    'role' => 'admin',
+                ]
+            );
+        });
 
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
-        ]);
+        // Satu akun user biasa untuk uji coba login.
+        User::updateOrCreate(
+            ['email' => 'user@galeri.test'],
+            [
+                'name' => 'User Contoh',
+                'npm' => '10000002',
+                'telepon' => '0812-0000-0000-0002',
+                'password' => 'password123',
+            ]
+        );
+
+        foreach (['Wisata Alam', 'Wisata Budaya', 'Kuliner', 'Kafe'] as $nama) {
+            Category::firstOrCreate(['nama' => $nama]);
+        }
     }
 }
