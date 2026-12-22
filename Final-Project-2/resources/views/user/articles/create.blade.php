@@ -1,0 +1,101 @@
+@extends('layouts.user')
+
+@section('title', 'Tulis Artikel — SetupSpace')
+@section('header', 'Tulis Artikel Baru')
+
+@section('content')
+    <div class="max-w-3xl rounded-2xl border border-slate-800 bg-slate-900/70 p-6 sm:p-8">
+        <form action="{{ route('user.articles.store') }}" method="POST" enctype="multipart/form-data" class="flex flex-col gap-5" novalidate>
+            @csrf
+
+            <div>
+                <label for="title" class="mb-1.5 block text-sm font-medium text-slate-300">Judul Artikel</label>
+                <input type="text" id="title" name="title" value="{{ old('title') }}"
+                       placeholder="Contoh: Cara Merawat Mechanical Keyboard agar Awet"
+                       class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('title') ? 'border-rose-500' : 'border-slate-700 focus:border-cyan-500' }}">
+                @error('title')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div class="grid gap-5 sm:grid-cols-2">
+                <div>
+                    <label for="category_id" class="mb-1.5 block text-sm font-medium text-slate-300">Kategori</label>
+                    <select id="category_id" name="category_id"
+                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('category_id') ? 'border-rose-500' : 'border-slate-700 focus:border-cyan-500' }}">
+                        <option value="">-- Pilih Kategori --</option>
+                        @foreach ($categories as $category)
+                            <option value="{{ $category->id }}" @selected(old('category_id') == $category->id)>
+                                {{ $category->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                    @error('category_id')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="status" class="mb-1.5 block text-sm font-medium text-slate-300">Status Publikasi</label>
+                    <select id="status" name="status"
+                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('status') ? 'border-rose-500' : 'border-slate-700 focus:border-cyan-500' }}">
+                        <option value="published" @selected(old('status', 'published') === 'published')>Terbit (Published)</option>
+                        <option value="draft" @selected(old('status') === 'draft')>Simpan sebagai Draft</option>
+                    </select>
+                    @error('status')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+            </div>
+
+            <div>
+                <label for="thumbnail" class="mb-1.5 block text-sm font-medium text-slate-300">Thumbnail (Opsional)</label>
+                <input type="file" id="thumbnail" name="thumbnail" accept=".jpg,.jpeg,.png,.webp"
+                       class="w-full rounded-xl border bg-slate-950/70 px-3 py-2 text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-cyan-300 {{ $errors->has('thumbnail') ? 'border-rose-500' : 'border-slate-700' }}">
+                <p class="mt-1 text-xs text-slate-500">Format: JPG/JPEG/PNG/WEBP, maks. 2 MB.</p>
+                @error('thumbnail')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+                <img id="thumbnail-preview" src="#" alt="Preview" class="mt-3 hidden aspect-video max-h-56 w-auto rounded-xl border border-slate-700 object-cover">
+            </div>
+
+            <div>
+                <label for="content" class="mb-1.5 block text-sm font-medium text-slate-300">Isi Artikel</label>
+                <textarea id="content" name="content" rows="10"
+                          placeholder="Tuliskan isi artikel atau panduan secara lengkap..."
+                          class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm leading-relaxed text-white outline-none {{ $errors->has('content') ? 'border-rose-500' : 'border-slate-700 focus:border-cyan-500' }}">{{ old('content') }}</textarea>
+                @error('content')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div class="flex flex-wrap gap-3 pt-2">
+                <button type="submit" class="rounded-xl bg-cyan-500 px-6 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400">
+                    Simpan Artikel
+                </button>
+                <a href="{{ route('user.articles.index') }}" class="rounded-xl border border-slate-700 px-5 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800">
+                    Batal
+                </a>
+            </div>
+        </form>
+    </div>
+@endsection
+
+@push('scripts')
+    <script>
+        document.getElementById('thumbnail')?.addEventListener('change', function (e) {
+            const file = e.target.files[0];
+            const preview = document.getElementById('thumbnail-preview');
+            if (!file) {
+                preview?.classList.add('hidden');
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                preview.src = evt.target.result;
+                preview.classList.remove('hidden');
+            };
+            reader.readAsDataURL(file);
+        });
+    </script>
+@endpush

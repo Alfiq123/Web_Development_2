@@ -2,6 +2,9 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\PublicController;
+use App\Http\Controllers\User\ArticleController as UserArticleController;
+use App\Http\Controllers\User\DashboardController as UserDashboardController;
+use App\Http\Controllers\User\GalleryController as UserGalleryController;
 use Illuminate\Support\Facades\Route;
 
 // Segmen 1: User Tamu (Publik)
@@ -55,4 +58,18 @@ Route::middleware(['auth', 'role:admin'])
                    ' | <form method="POST" action="'.route('logout').'" style="display:inline">'.
                    csrf_field().'<button type="submit">Logout</button></form>';
         })->name('dashboard');
+    });
+
+// Segmen 2: User Login
+Route::middleware(['auth', 'role:user,admin'])
+    ->prefix('user')
+    ->name('user.')
+    ->group(function () {
+        Route::get('/dashboard', [UserDashboardController::class, 'index'])->name('dashboard');
+        Route::get('/profile', [UserDashboardController::class, 'editProfile'])->name('profile.edit');
+        Route::put('/profile', [UserDashboardController::class, 'updateProfile'])->name('profile.update');
+        Route::put('/profile/password', [UserDashboardController::class, 'updatePassword'])->name('profile.password');
+
+        Route::resource('galleries', UserGalleryController::class)->except(['show']);
+        Route::resource('articles', UserArticleController::class)->except(['show']);
     });
