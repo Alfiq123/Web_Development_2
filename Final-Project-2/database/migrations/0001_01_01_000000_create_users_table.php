@@ -16,7 +16,7 @@ return new class extends Migration
             $table->timestamp('email_verified_at')->nullable();
             $table->string('password');
             $table->text('address');
-            $table->string('phone', 25); // Format: xxxx-xxxx-xxxx-xxxx
+            $table->string('phone', 25); // Format: xxxx-xxxx-xxxx
             $table->string('photo')->nullable(); // path di storage/app/public/avatars
             $table->enum('role', ['admin', 'user'])->default('user');
             $table->rememberToken();

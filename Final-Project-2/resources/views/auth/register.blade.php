@@ -50,10 +50,10 @@
                         <div class="col-md-6">
                             <label for="phone" class="form-label">Telepon</label>
                             <input type="text" id="phone" name="phone" value="{{ old('phone') }}"
-                                   maxlength="19" inputmode="numeric"
-                                   class="form-control @error('phone') is-invalid @enderror"
-                                   placeholder="xxxx-xxxx-xxxx-xxxx" required>
-                            <div class="form-text">Otomatis terformat 16 digit (xxxx-xxxx-xxxx-xxxx).</div>
+                                maxlength="14" inputmode="numeric"
+                                class="form-control @error('phone') is-invalid @enderror"
+                                placeholder="xxxx-xxxx-xxxx" required>
+                            <div class="form-text">Otomatis terformat 12 digit (xxxx-xxxx-xxxx).</div>
                             @error('phone')
                                 <div class="invalid-feedback">{{ $message }}</div>
                             @enderror
@@ -129,9 +129,9 @@
     </div>
 
     <script>
-        // 1. Auto-format telepon: xxxx-xxxx-xxxx-xxxx
+        // 1. Auto-format telepon: xxxx-xxxx-xxxx
         document.getElementById('phone').addEventListener('input', function (e) {
-            const digits = e.target.value.replace(/\D/g, '').slice(0, 16);
+            const digits = e.target.value.replace(/\D/g, '').slice(0, 12);
             e.target.value = digits.match(/.{1,4}/g)?.join('-') ?? '';
         });
 

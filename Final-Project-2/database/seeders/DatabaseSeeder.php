@@ -22,7 +22,7 @@ class DatabaseSeeder extends Seeder
             'tagline'    => 'Ruang Inspirasi Desk Setup, Custom Keyboard & PC Build',
             'about_text' => 'SetupSpace adalah platform komunitas bagi para enthusiast produktivitas, kreator, gamer, dan perakit PC di Indonesia. Di sini kamu bisa memamerkan setup meja kerjamu, berbagi spesifikasi lengkap, serta membaca ulasan dan panduan seputar periferal.',
             'email'      => 'hello@setupspace.local',
-            'phone'      => '0812-0000-1111-2222',
+            'phone'      => '0812-0000-1111',
             'address'    => 'Jl. Teknologi Raya No. 42, Bandung',
             'logo'       => null,
         ]);
@@ -34,7 +34,7 @@ class DatabaseSeeder extends Seeder
             'email'    => 'admin@setupspace.test',
             'password' => Hash::make('admin123'),
             'address'  => 'Kantor Pusat SetupSpace, Bandung',
-            'phone'    => '0812-1000-2000-3000',
+            'phone'    => '0812-1000-2000',
             'photo'    => null,
             'role'     => 'admin',
         ]);
@@ -45,21 +45,21 @@ class DatabaseSeeder extends Seeder
                 'npm'     => 'DEV-2026-001',
                 'email'   => 'raka@setupspace.test',
                 'address' => 'Jl. Dago Asri No. 12, Bandung',
-                'phone'   => '0812-3456-7890-0001',
+                'phone'   => '0812-3456-7890',
             ],
             [
                 'name'    => 'Nadia Putri',
                 'npm'     => 'DEV-2026-002',
                 'email'   => 'nadia@setupspace.test',
                 'address' => 'Jl. Kaliurang KM 5, Yogyakarta',
-                'phone'   => '0813-2222-3333-0002',
+                'phone'   => '0813-2222-3333',
             ],
             [
                 'name'    => 'Dimas Saputra',
                 'npm'     => 'DEV-2026-003',
                 'email'   => 'dimas@setupspace.test',
                 'address' => 'Jl. Kemang Selatan No. 8, Jakarta',
-                'phone'   => '0857-4444-5555-0003',
+                'phone'   => '0857-4444-5555',
             ],
         ])->map(function ($item, $index) {
             return User::create([

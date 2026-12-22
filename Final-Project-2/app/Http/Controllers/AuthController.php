@@ -126,7 +126,7 @@ class AuthController extends Controller
             'name'    => ['required', 'string', 'min:3', 'max:100'],
             'npm'     => ['required', 'string', 'max:30', 'unique:users,npm'],
             'address' => ['required', 'string', 'min:5', 'max:500'],
-            'phone'   => ['required', 'regex:/^\d{4}-\d{4}-\d{4}-\d{4}$/'],
+            'phone'   => ['required', 'regex:/^\d{4}-\d{4}-\d{4}$/'],
             'email'   => [
                 'required',
                 'string',
@@ -160,7 +160,7 @@ class AuthController extends Controller
             'address.required'   => 'Alamat wajib diisi.',
             'address.min'        => 'Alamat minimal 5 karakter.',
             'phone.required'     => 'Nomor telepon wajib diisi.',
-            'phone.regex'        => 'Format telepon wajib xxxx-xxxx-xxxx-xxxx (16 digit angka).',
+            'phone.regex'        => 'Format telepon wajib xxxx-xxxx-xxxx (12 digit angka).',
             'email.required'     => 'Email wajib diisi.',
             'email.email'        => 'Format email tidak valid.',
             'email.regex'        => 'Format email wajib seperti xxx@xxx.xxx.',
