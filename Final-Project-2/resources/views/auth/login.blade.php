@@ -1,61 +1,68 @@
-<!DOCTYPE html>
-<html lang="id" data-bs-theme="dark">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Login - SetupSpace</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-</head>
-<body class="bg-body-tertiary d-flex align-items-center min-vh-100 py-5">
-    <div class="container" style="max-width: 440px;">
-        <div class="card border-secondary-subtle shadow-lg rounded-4">
-            <div class="card-body p-4 p-md-5">
-                <h3 class="fw-bold mb-1">SetupSpace</h3>
-                <p class="text-secondary small mb-4">Masuk untuk membagikan Desk Setup & Artikelmu.</p>
+@extends('layouts.public')
 
-                @if (session('success'))
-                    <div class="alert alert-success py-2 small">{{ session('success') }}</div>
-                @endif
-                @if (session('error'))
-                    <div class="alert alert-danger py-2 small">{{ session('error') }}</div>
-                @endif
+@section('title', 'Login — ' . ($site?->site_name ?? 'SetupSpace'))
 
-                <form action="{{ route('login.post') }}" method="POST" novalidate>
-                    @csrf
-
-                    <div class="mb-3">
-                        <label for="email" class="form-label">Email</label>
-                        <input type="email" id="email" name="email" value="{{ old('email') }}"
-                               class="form-control @error('email') is-invalid @enderror"
-                               placeholder="nama@domain.com" required autofocus>
-                        @error('email')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                        @enderror
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="password" class="form-label">Password</label>
-                        <input type="password" id="password" name="password"
-                               class="form-control @error('password') is-invalid @enderror"
-                               placeholder="Minimal 8 karakter" required>
-                        @error('password')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                        @enderror
-                    </div>
-
-                    <div class="form-check mb-4">
-                        <input type="checkbox" class="form-check-input" id="remember" name="remember">
-                        <label class="form-check-label small text-secondary" for="remember">Ingat saya</label>
-                    </div>
-
-                    <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold">Login</button>
-                </form>
-
-                <p class="text-center small text-secondary mt-4 mb-0">
-                    Belum punya akun? <a href="{{ route('register') }}" class="text-decoration-none">Daftar sekarang</a>
-                </p>
+@section('content')
+    <section class="mx-auto flex max-w-md flex-col px-4 py-16 sm:px-6">
+        <div class="rounded-3xl border border-slate-800 bg-slate-900/75 p-7 shadow-2xl shadow-slate-950/60 sm:p-9">
+            <div class="mb-6">
+                <span class="inline-block rounded-full bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-300">
+                    Area Member &amp; Admin
+                </span>
+                <h1 class="mt-3 text-2xl font-bold tracking-tight text-white">Masuk ke {{ $site?->site_name ?? 'SetupSpace' }}</h1>
+                <p class="mt-1 text-sm text-slate-400">Masuk untuk membagikan Desk Setup dan artikelmu.</p>
             </div>
+
+            @if (session('success'))
+                <div class="mb-5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-300">
+                    {{ session('success') }}
+                </div>
+            @endif
+            @if (session('error'))
+                <div class="mb-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-sm text-rose-300">
+                    {{ session('error') }}
+                </div>
+            @endif
+
+            <form action="{{ route('login.post') }}" method="POST" class="flex flex-col gap-4" novalidate>
+                @csrf
+
+                <div>
+                    <label for="email" class="mb-1.5 block text-sm font-medium text-slate-300">Email</label>
+                    <input type="email" id="email" name="email" value="{{ old('email') }}"
+                           placeholder="nama@domain.com" autofocus
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition {{ $errors->has('email') ? 'border-rose-500' : 'border-slate-700 focus:border-sky-500' }}">
+                    @error('email')
+                        <p class="mt-1.5 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="password" class="mb-1.5 block text-sm font-medium text-slate-300">Password</label>
+                    <input type="password" id="password" name="password"
+                           placeholder="Minimal 8 karakter"
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition {{ $errors->has('password') ? 'border-rose-500' : 'border-slate-700 focus:border-sky-500' }}">
+                    @error('password')
+                        <p class="mt-1.5 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <label class="flex items-center gap-2.5 text-sm text-slate-400 select-none">
+                    <input type="checkbox" name="remember"
+                           class="size-4 rounded border-slate-700 bg-slate-950 text-sky-500 focus:ring-sky-500/40">
+                    <span>Ingat saya</span>
+                </label>
+
+                <button type="submit"
+                        class="mt-2 w-full rounded-xl bg-sky-500 px-5 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-sky-500/20 transition hover:bg-sky-400">
+                    Login
+                </button>
+            </form>
+
+            <p class="mt-6 text-center text-sm text-slate-400">
+                Belum punya akun?
+                <a href="{{ route('register') }}" class="font-medium text-sky-400 hover:text-sky-300 hover:underline">Daftar sekarang</a>
+            </p>
         </div>
-    </div>
-</body>
-</html>
+    </section>
+@endsection

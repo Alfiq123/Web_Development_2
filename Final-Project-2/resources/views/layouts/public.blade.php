@@ -9,11 +9,18 @@
 <body class="flex min-h-screen flex-col bg-slate-950 font-sans text-slate-100 antialiased selection:bg-sky-500/30 selection:text-sky-200">
     {{-- Navbar --}}
     <header class="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md">
+        @php
+            $hasSiteLogo = $site?->logo && \Illuminate\Support\Facades\Storage::disk('public')->exists($site->logo);
+        @endphp
         <div class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
             <a href="{{ route('home') }}" class="flex shrink-0 items-center gap-2.5 text-white">
-                <span class="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-cyan-400 text-sm font-bold text-slate-950 shadow-lg shadow-sky-500/20">
-                    SS
-                </span>
+                @if ($hasSiteLogo)
+                    <img src="{{ asset('storage/'.$site->logo) }}" alt="{{ $site->site_name }}" class="size-9 shrink-0 rounded-xl object-cover">
+                @else
+                    <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-cyan-400 text-sm font-bold text-slate-950 shadow-lg shadow-sky-500/20">
+                        SS
+                    </span>
+                @endif
                 <span class="text-lg font-bold tracking-tight">{{ $site?->site_name ?? 'SetupSpace' }}</span>
             </a>
 
@@ -116,9 +123,13 @@
         <div class="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-3 lg:px-8">
             <div class="flex flex-col gap-3">
                 <div class="flex items-center gap-2.5 text-white">
-                    <span class="flex size-8 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-cyan-400 text-xs font-bold text-slate-950">
-                        SS
-                    </span>
+                    @if ($hasSiteLogo)
+                        <img src="{{ asset('storage/'.$site->logo) }}" alt="{{ $site->site_name }}" class="size-8 shrink-0 rounded-lg object-cover">
+                    @else
+                        <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-cyan-400 text-xs font-bold text-slate-950">
+                            SS
+                        </span>
+                    @endif
                     <span class="text-base font-bold">{{ $site?->site_name ?? 'SetupSpace' }}</span>
                 </div>
                 <p class="max-w-sm text-sm leading-relaxed text-slate-400">

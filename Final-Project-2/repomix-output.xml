@@ -182,6 +182,14 @@ The content is organized as follows:
 app/
   Http/
     Controllers/
+      Admin/
+        ArticleController.php
+        CategoryController.php
+        ContactController.php
+        DashboardController.php
+        GalleryController.php
+        SiteProfileController.php
+        UserController.php
       User/
         ArticleController.php
         DashboardController.php
@@ -244,6 +252,29 @@ resources/
   js/
     app.js
   views/
+    admin/
+      articles/
+        create.blade.php
+        edit.blade.php
+        index.blade.php
+      categories/
+        create.blade.php
+        edit.blade.php
+        index.blade.php
+      contacts/
+        index.blade.php
+        show.blade.php
+      galleries/
+        create.blade.php
+        edit.blade.php
+        index.blade.php
+      site-profile/
+        edit.blade.php
+      users/
+        create.blade.php
+        edit.blade.php
+        index.blade.php
+      dashboard.blade.php
     auth/
       login.blade.php
       register.blade.php
@@ -251,6 +282,7 @@ resources/
       article-card.blade.php
       gallery-card.blade.php
     layouts/
+      admin.blade.php
       public.blade.php
       user.blade.php
     public/
@@ -303,6 +335,7 @@ storage/
 tests/
   Feature/
     ExampleTest.php
+    SetupSpaceTest.php
   Unit/
     ExampleTest.php
   Pest.php
@@ -10642,6 +10675,912 @@ Most changes need more than one rule file.
 }
 </file>
 
+<file path="app/Http/Controllers/Admin/ArticleController.php">
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\Article;
+use App\Models\Category;
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
+
+class ArticleController extends Controller
+{
+    public function index(Request $request): View
+    {
+        $search = trim((string) $request->string('q'));
+        $status = trim((string) $request->string('status'));
+        $categoryId = $request->integer('category_id');
+
+        $articles = Article::query()
+            ->with(['user:id,name', 'category:id,name'])
+            ->when(in_array($status, ['draft', 'published'], true), fn ($query) => $query->where('status', $status))
+            ->when($categoryId > 0, fn ($query) => $query->where('category_id', $categoryId))
+            ->when($search !== '', function ($query) use ($search): void {
+                $query->where(function ($q) use ($search): void {
+                    $q->where('title', 'like', "%{$search}%")
+                        ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$search}%"));
+                });
+            })
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate(10)
+            ->withQueryString();
+
+        $categories = Category::query()->whereIn('type', ['article', 'all'])->orderBy('name')->get();
+
+        return view('admin.articles.index', compact('articles', 'categories', 'search', 'status', 'categoryId'));
+    }
+
+    public function create(): View
+    {
+        $categories = Category::query()->whereIn('type', ['article', 'all'])->orderBy('name')->get();
+        $users = User::query()->orderBy('name')->get(['id', 'name', 'npm']);
+
+        return view('admin.articles.create', compact('categories', 'users'));
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'user_id' => ['required', 'exists:users,id'],
+            'category_id' => ['required', Rule::exists('categories', 'id')->whereIn('type', ['article', 'all'])],
+            'title' => ['required', 'string', 'min:5', 'max:180'],
+            'status' => ['required', Rule::in(['draft', 'published'])],
+            'content' => ['required', 'string', 'min:30'],
+            'thumbnail' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ], [
+            'user_id.required' => 'Penulis wajib dipilih.',
+            'category_id.required' => 'Kategori wajib dipilih.',
+            'category_id.exists' => 'Kategori tidak valid untuk artikel.',
+            'title.required' => 'Judul artikel wajib diisi.',
+            'content.required' => 'Isi artikel wajib ditulis.',
+            'thumbnail.image' => 'Thumbnail harus berupa gambar yang valid.',
+            'thumbnail.mimes' => 'Format thumbnail harus JPG, JPEG, PNG, atau WEBP.',
+            'thumbnail.max' => 'Ukuran thumbnail maksimal 2 MB.',
+        ]);
+
+        $thumbnailPath = $request->hasFile('thumbnail')
+            ? $request->file('thumbnail')->store('articles', 'public')
+            : null;
+
+        Article::query()->create([
+            'user_id' => $validated['user_id'],
+            'category_id' => $validated['category_id'],
+            'title' => $validated['title'],
+            'slug' => $this->generateUniqueSlug($validated['title']),
+            'thumbnail' => $thumbnailPath,
+            'content' => $validated['content'],
+            'status' => $validated['status'],
+            'views' => 0,
+        ]);
+
+        return redirect()->route('admin.articles.index')
+            ->with('success', 'Artikel baru berhasil ditambahkan.');
+    }
+
+    public function edit(Article $article): View
+    {
+        $categories = Category::query()->whereIn('type', ['article', 'all'])->orderBy('name')->get();
+        $users = User::query()->orderBy('name')->get(['id', 'name', 'npm']);
+
+        return view('admin.articles.edit', compact('article', 'categories', 'users'));
+    }
+
+    public function update(Request $request, Article $article): RedirectResponse
+    {
+        $validated = $request->validate([
+            'user_id' => ['required', 'exists:users,id'],
+            'category_id' => ['required', Rule::exists('categories', 'id')->whereIn('type', ['article', 'all'])],
+            'title' => ['required', 'string', 'min:5', 'max:180'],
+            'status' => ['required', Rule::in(['draft', 'published'])],
+            'content' => ['required', 'string', 'min:30'],
+            'thumbnail' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ], [
+            'user_id.required' => 'Penulis wajib dipilih.',
+            'category_id.required' => 'Kategori wajib dipilih.',
+            'category_id.exists' => 'Kategori tidak valid untuk artikel.',
+            'title.required' => 'Judul artikel wajib diisi.',
+            'content.required' => 'Isi artikel wajib ditulis.',
+            'thumbnail.image' => 'Thumbnail harus berupa gambar yang valid.',
+            'thumbnail.mimes' => 'Format thumbnail harus JPG, JPEG, PNG, atau WEBP.',
+            'thumbnail.max' => 'Ukuran thumbnail maksimal 2 MB.',
+        ]);
+
+        $data = [
+            'user_id' => $validated['user_id'],
+            'category_id' => $validated['category_id'],
+            'title' => $validated['title'],
+            'content' => $validated['content'],
+            'status' => $validated['status'],
+        ];
+
+        if ($article->title !== $validated['title']) {
+            $data['slug'] = $this->generateUniqueSlug($validated['title'], $article->id);
+        }
+
+        if ($request->hasFile('thumbnail')) {
+            if ($article->thumbnail && Storage::disk('public')->exists($article->thumbnail)) {
+                Storage::disk('public')->delete($article->thumbnail);
+            }
+
+            $data['thumbnail'] = $request->file('thumbnail')->store('articles', 'public');
+        }
+
+        $article->update($data);
+
+        return redirect()->route('admin.articles.index')
+            ->with('success', 'Artikel berhasil diperbarui.');
+    }
+
+    public function destroy(Article $article): RedirectResponse
+    {
+        if ($article->thumbnail && Storage::disk('public')->exists($article->thumbnail)) {
+            Storage::disk('public')->delete($article->thumbnail);
+        }
+
+        $article->delete();
+
+        return redirect()->route('admin.articles.index')
+            ->with('success', 'Artikel berhasil dihapus.');
+    }
+
+    private function generateUniqueSlug(string $title, ?int $ignoreId = null): string
+    {
+        $base = Str::slug($title) ?: 'artikel';
+        $slug = $base;
+        $counter = 2;
+
+        while (
+            Article::query()
+                ->where('slug', $slug)
+                ->when($ignoreId !== null, fn ($query) => $query->whereKeyNot($ignoreId))
+                ->exists()
+        ) {
+            $slug = "{$base}-{$counter}";
+            $counter++;
+        }
+
+        return $slug;
+    }
+}
+</file>
+
+<file path="app/Http/Controllers/Admin/CategoryController.php">
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\Category;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
+
+class CategoryController extends Controller
+{
+    public function index(): View
+    {
+        $categories = Category::query()
+            ->withCount(['galleries', 'articles'])
+            ->orderBy('name')
+            ->paginate(10);
+
+        return view('admin.categories.index', compact('categories'));
+    }
+
+    public function create(): View
+    {
+        return view('admin.categories.create');
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:80'],
+            'type' => ['required', Rule::in(['gallery', 'article', 'all'])],
+        ], [
+            'name.required' => 'Nama kategori wajib diisi.',
+            'type.required' => 'Tipe kategori wajib dipilih.',
+        ]);
+
+        Category::query()->create([
+            'name' => $validated['name'],
+            'slug' => $this->generateUniqueSlug($validated['name']),
+            'type' => $validated['type'],
+        ]);
+
+        return redirect()->route('admin.categories.index')
+            ->with('success', 'Kategori baru berhasil ditambahkan.');
+    }
+
+    public function edit(Category $category): View
+    {
+        return view('admin.categories.edit', compact('category'));
+    }
+
+    public function update(Request $request, Category $category): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:80'],
+            'type' => ['required', Rule::in(['gallery', 'article', 'all'])],
+        ], [
+            'name.required' => 'Nama kategori wajib diisi.',
+            'type.required' => 'Tipe kategori wajib dipilih.',
+        ]);
+
+        $data = [
+            'name' => $validated['name'],
+            'type' => $validated['type'],
+        ];
+
+        if ($category->name !== $validated['name']) {
+            $data['slug'] = $this->generateUniqueSlug($validated['name'], $category->id);
+        }
+
+        $category->update($data);
+
+        return redirect()->route('admin.categories.index')
+            ->with('success', 'Kategori berhasil diperbarui.');
+    }
+
+    public function destroy(Category $category): RedirectResponse
+    {
+        if ($category->galleries()->exists() || $category->articles()->exists()) {
+            return redirect()->route('admin.categories.index')
+                ->with('error', 'Kategori tidak dapat dihapus karena masih digunakan oleh galeri atau artikel.');
+        }
+
+        $category->delete();
+
+        return redirect()->route('admin.categories.index')
+            ->with('success', 'Kategori berhasil dihapus.');
+    }
+
+    private function generateUniqueSlug(string $name, ?int $ignoreId = null): string
+    {
+        $base = Str::slug($name) ?: 'kategori';
+        $slug = $base;
+        $counter = 2;
+
+        while (
+            Category::query()
+                ->where('slug', $slug)
+                ->when($ignoreId !== null, fn ($query) => $query->whereKeyNot($ignoreId))
+                ->exists()
+        ) {
+            $slug = "{$base}-{$counter}";
+            $counter++;
+        }
+
+        return $slug;
+    }
+}
+</file>
+
+<file path="app/Http/Controllers/Admin/ContactController.php">
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\Contact;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+
+class ContactController extends Controller
+{
+    public function index(Request $request): View
+    {
+        $status = trim((string) $request->string('status'));
+        $search = trim((string) $request->string('q'));
+
+        $contacts = Contact::query()
+            ->when($status === 'unread', fn ($query) => $query->where('is_read', false))
+            ->when($status === 'read', fn ($query) => $query->where('is_read', true))
+            ->when($search !== '', function ($query) use ($search): void {
+                $query->where(function ($q) use ($search): void {
+                    $q->where('name', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%")
+                        ->orWhere('subject', 'like', "%{$search}%");
+                });
+            })
+            ->orderBy('is_read')
+            ->orderByDesc('created_at')
+            ->paginate(10)
+            ->withQueryString();
+
+        return view('admin.contacts.index', compact('contacts', 'status', 'search'));
+    }
+
+    public function show(Contact $contact): View
+    {
+        if (!$contact->is_read) {
+            $contact->update(['is_read' => true]);
+        }
+
+        return view('admin.contacts.show', compact('contact'));
+    }
+
+    public function toggleRead(Contact $contact): RedirectResponse
+    {
+        $contact->update(['is_read' => !$contact->is_read]);
+
+        return back()->with('success', 'Status baca pesan berhasil diubah.');
+    }
+
+    public function destroy(Contact $contact): RedirectResponse
+    {
+        $contact->delete();
+
+        return redirect()->route('admin.contacts.index')
+            ->with('success', 'Pesan berhasil dihapus.');
+    }
+}
+</file>
+
+<file path="app/Http/Controllers/Admin/DashboardController.php">
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\Article;
+use App\Models\Category;
+use App\Models\Contact;
+use App\Models\Gallery;
+use App\Models\User;
+use Illuminate\View\View;
+
+class DashboardController extends Controller
+{
+    public function index(): View
+    {
+        $stats = [
+            'total_users' => User::query()->count(),
+            'total_members' => User::query()->where('role', 'user')->count(),
+            'total_galleries' => Gallery::query()->count(),
+            'total_articles' => Article::query()->count(),
+            'published_articles' => Article::query()->where('status', 'published')->count(),
+            'draft_articles' => Article::query()->where('status', 'draft')->count(),
+            'total_categories' => Category::query()->count(),
+            'total_views' => (int) Article::query()->sum('views'),
+            'unread_contacts' => Contact::query()->where('is_read', false)->count(),
+        ];
+
+        // Data Grafik 1: Aktivitas konten 6 bulan terakhir (aman di MySQL & SQLite)
+        $months = collect(range(5, 0))
+            ->map(fn (int $i) => now()->subMonthsNoOverflow($i)->startOfMonth());
+
+        $startDate = $months->first();
+
+        $galleriesByMonth = Gallery::query()
+            ->where('created_at', '>=', $startDate)
+            ->get(['created_at'])
+            ->groupBy(fn (Gallery $item): string => $item->created_at->format('Y-m'))
+            ->map->count();
+
+        $articlesByMonth = Article::query()
+            ->where('created_at', '>=', $startDate)
+            ->get(['created_at'])
+            ->groupBy(fn (Article $item): string => $item->created_at->format('Y-m'))
+            ->map->count();
+
+        $monthlyChart = [
+            'labels' => $months->map(fn ($date): string => $date->format('M Y'))->values()->all(),
+            'galleries' => $months->map(fn ($date): int => (int) ($galleriesByMonth[$date->format('Y-m')] ?? 0))->values()->all(),
+            'articles' => $months->map(fn ($date): int => (int) ($articlesByMonth[$date->format('Y-m')] ?? 0))->values()->all(),
+        ];
+
+        // Data Grafik 2: Distribusi konten per kategori
+        $categoryRows = Category::query()
+            ->withCount(['galleries', 'articles'])
+            ->orderBy('name')
+            ->get();
+
+        $categoryChart = [
+            'labels' => $categoryRows->pluck('name')->values()->all(),
+            'totals' => $categoryRows
+                ->map(fn (Category $cat): int => $cat->galleries_count + $cat->articles_count)
+                ->values()
+                ->all(),
+        ];
+
+        // Tabel Laporan Ringkas
+        $recentUsers = User::query()
+            ->withCount(['galleries', 'articles'])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->limit(5)
+            ->get();
+
+        $topArticles = Article::query()
+            ->with(['user:id,name', 'category:id,name'])
+            ->orderByDesc('views')
+            ->orderByDesc('id')
+            ->limit(5)
+            ->get();
+
+        $recentContacts = Contact::query()
+            ->orderBy('is_read')
+            ->orderByDesc('created_at')
+            ->limit(5)
+            ->get();
+
+        return view('admin.dashboard', compact(
+            'stats',
+            'monthlyChart',
+            'categoryChart',
+            'recentUsers',
+            'topArticles',
+            'recentContacts',
+        ));
+    }
+}
+</file>
+
+<file path="app/Http/Controllers/Admin/GalleryController.php">
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\Category;
+use App\Models\Gallery;
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
+
+class GalleryController extends Controller
+{
+    public function index(Request $request): View
+    {
+        $search = trim((string) $request->string('q'));
+        $categoryId = $request->integer('category_id');
+
+        $galleries = Gallery::query()
+            ->with(['user:id,name,npm', 'category:id,name'])
+            ->when($categoryId > 0, fn ($query) => $query->where('category_id', $categoryId))
+            ->when($search !== '', function ($query) use ($search): void {
+                $query->where(function ($q) use ($search): void {
+                    $q->where('title', 'like', "%{$search}%")
+                        ->orWhere('description', 'like', "%{$search}%")
+                        ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$search}%"));
+                });
+            })
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate(10)
+            ->withQueryString();
+
+        $categories = Category::query()
+            ->whereIn('type', ['gallery', 'all'])
+            ->orderBy('name')
+            ->get();
+
+        return view('admin.galleries.index', compact('galleries', 'categories', 'search', 'categoryId'));
+    }
+
+    public function create(): View
+    {
+        $categories = Category::query()->whereIn('type', ['gallery', 'all'])->orderBy('name')->get();
+        $users = User::query()->orderBy('name')->get(['id', 'name', 'npm']);
+
+        return view('admin.galleries.create', compact('categories', 'users'));
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'user_id' => ['required', 'exists:users,id'],
+            'category_id' => ['required', Rule::exists('categories', 'id')->whereIn('type', ['gallery', 'all'])],
+            'title' => ['required', 'string', 'min:3', 'max:150'],
+            'specs' => ['nullable', 'string', 'max:2000'],
+            'description' => ['required', 'string', 'min:10', 'max:3000'],
+            'image' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ], [
+            'user_id.required' => 'Pemilik setup wajib dipilih.',
+            'category_id.required' => 'Kategori wajib dipilih.',
+            'category_id.exists' => 'Kategori tidak valid untuk galeri.',
+            'title.required' => 'Judul setup wajib diisi.',
+            'description.required' => 'Deskripsi wajib diisi.',
+            'image.required' => 'Foto setup wajib diunggah.',
+            'image.image' => 'File harus berupa gambar yang valid.',
+            'image.mimes' => 'Format foto harus JPG, JPEG, PNG, atau WEBP.',
+            'image.max' => 'Ukuran foto maksimal 2 MB.',
+        ]);
+
+        Gallery::query()->create([
+            'user_id' => $validated['user_id'],
+            'category_id' => $validated['category_id'],
+            'title' => $validated['title'],
+            'slug' => $this->generateUniqueSlug($validated['title']),
+            'image' => $request->file('image')->store('galleries', 'public'),
+            'specs' => $validated['specs'] ?? null,
+            'description' => $validated['description'],
+        ]);
+
+        return redirect()->route('admin.galleries.index')
+            ->with('success', 'Data galeri berhasil ditambahkan.');
+    }
+
+    public function edit(Gallery $gallery): View
+    {
+        $categories = Category::query()->whereIn('type', ['gallery', 'all'])->orderBy('name')->get();
+        $users = User::query()->orderBy('name')->get(['id', 'name', 'npm']);
+
+        return view('admin.galleries.edit', compact('gallery', 'categories', 'users'));
+    }
+
+    public function update(Request $request, Gallery $gallery): RedirectResponse
+    {
+        $validated = $request->validate([
+            'user_id' => ['required', 'exists:users,id'],
+            'category_id' => ['required', Rule::exists('categories', 'id')->whereIn('type', ['gallery', 'all'])],
+            'title' => ['required', 'string', 'min:3', 'max:150'],
+            'specs' => ['nullable', 'string', 'max:2000'],
+            'description' => ['required', 'string', 'min:10', 'max:3000'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ], [
+            'user_id.required' => 'Pemilik setup wajib dipilih.',
+            'category_id.required' => 'Kategori wajib dipilih.',
+            'category_id.exists' => 'Kategori tidak valid untuk galeri.',
+            'title.required' => 'Judul setup wajib diisi.',
+            'description.required' => 'Deskripsi wajib diisi.',
+            'image.image' => 'File harus berupa gambar yang valid.',
+            'image.mimes' => 'Format foto harus JPG, JPEG, PNG, atau WEBP.',
+            'image.max' => 'Ukuran foto maksimal 2 MB.',
+        ]);
+
+        $data = [
+            'user_id' => $validated['user_id'],
+            'category_id' => $validated['category_id'],
+            'title' => $validated['title'],
+            'specs' => $validated['specs'] ?? null,
+            'description' => $validated['description'],
+        ];
+
+        if ($gallery->title !== $validated['title']) {
+            $data['slug'] = $this->generateUniqueSlug($validated['title'], $gallery->id);
+        }
+
+        if ($request->hasFile('image')) {
+            if ($gallery->image && Storage::disk('public')->exists($gallery->image)) {
+                Storage::disk('public')->delete($gallery->image);
+            }
+
+            $data['image'] = $request->file('image')->store('galleries', 'public');
+        }
+
+        $gallery->update($data);
+
+        return redirect()->route('admin.galleries.index')
+            ->with('success', 'Data galeri berhasil diperbarui.');
+    }
+
+    public function destroy(Gallery $gallery): RedirectResponse
+    {
+        if ($gallery->image && Storage::disk('public')->exists($gallery->image)) {
+            Storage::disk('public')->delete($gallery->image);
+        }
+
+        $gallery->delete();
+
+        return redirect()->route('admin.galleries.index')
+            ->with('success', 'Data galeri berhasil dihapus.');
+    }
+
+    private function generateUniqueSlug(string $title, ?int $ignoreId = null): string
+    {
+        $base = Str::slug($title) ?: 'setup';
+        $slug = $base;
+        $counter = 2;
+
+        while (
+            Gallery::query()
+                ->where('slug', $slug)
+                ->when($ignoreId !== null, fn ($query) => $query->whereKeyNot($ignoreId))
+                ->exists()
+        ) {
+            $slug = "{$base}-{$counter}";
+            $counter++;
+        }
+
+        return $slug;
+    }
+}
+</file>
+
+<file path="app/Http/Controllers/Admin/SiteProfileController.php">
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\SiteProfile;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\View\View;
+
+class SiteProfileController extends Controller
+{
+    public function edit(): View
+    {
+        $siteProfile = SiteProfile::query()->first();
+
+        return view('admin.site-profile.edit', compact('siteProfile'));
+    }
+
+    public function update(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'site_name' => ['required', 'string', 'max:100'],
+            'tagline' => ['nullable', 'string', 'max:200'],
+            'about_text' => ['required', 'string', 'min:10'],
+            'email' => ['nullable', 'email', 'regex:/^[^@\s]+@[^@\s]+\.[^@\s]+$/', 'max:150'],
+            'phone' => ['nullable', 'regex:/^\d{4}-\d{4}-\d{4}$/'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'logo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ], [
+            'site_name.required' => 'Nama website wajib diisi.',
+            'about_text.required' => 'Deskripsi tentang website wajib diisi.',
+            'email.email' => 'Format email tidak valid.',
+            'email.regex' => 'Format email wajib seperti xxx@xxx.xxx.',
+            'phone.regex' => 'Format telepon wajib xxxx-xxxx-xxxx (12 digit angka).',
+            'logo.image' => 'Logo harus berupa gambar yang valid.',
+            'logo.mimes' => 'Format logo harus JPG, JPEG, PNG, atau WEBP.',
+            'logo.max' => 'Ukuran logo maksimal 2 MB.',
+        ]);
+
+        $siteProfile = SiteProfile::query()->first() ?? new SiteProfile();
+
+        $data = [
+            'site_name' => $validated['site_name'],
+            'tagline' => $validated['tagline'] ?? null,
+            'about_text' => $validated['about_text'],
+            'email' => $validated['email'] ?? null,
+            'phone' => $validated['phone'] ?? null,
+            'address' => $validated['address'] ?? null,
+        ];
+
+        if ($request->hasFile('logo')) {
+            if ($siteProfile->logo && Storage::disk('public')->exists($siteProfile->logo)) {
+                Storage::disk('public')->delete($siteProfile->logo);
+            }
+
+            $data['logo'] = $request->file('logo')->store('site', 'public');
+        }
+
+        $siteProfile->fill($data)->save();
+
+        return redirect()->route('admin.site-profile.edit')
+            ->with('success', 'Profil website berhasil diperbarui.');
+    }
+}
+</file>
+
+<file path="app/Http/Controllers/Admin/UserController.php">
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
+
+class UserController extends Controller
+{
+    public function index(Request $request): View
+    {
+        $search = trim((string) $request->string('q'));
+        $role = trim((string) $request->string('role'));
+
+        $users = User::query()
+            ->withCount(['galleries', 'articles'])
+            ->when(in_array($role, ['admin', 'user'], true), fn ($query) => $query->where('role', $role))
+            ->when($search !== '', function ($query) use ($search): void {
+                $query->where(function ($q) use ($search): void {
+                    $q->where('name', 'like', "%{$search}%")
+                        ->orWhere('npm', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%");
+                });
+            })
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate(10)
+            ->withQueryString();
+
+        return view('admin.users.index', compact('users', 'search', 'role'));
+    }
+
+    public function create(): View
+    {
+        return view('admin.users.create');
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'min:3', 'max:100'],
+            'npm' => ['required', 'string', 'max:30', 'unique:users,npm'],
+            'address' => ['required', 'string', 'min:5', 'max:500'],
+            'phone' => ['required', 'regex:/^\d{4}-\d{4}-\d{4}$/'],
+            'email' => [
+                'required',
+                'string',
+                'email',
+                'regex:/^[^@\s]+@[^@\s]+\.[^@\s]+$/',
+                'max:150',
+                'unique:users,email',
+            ],
+            'role' => ['required', Rule::in(['admin', 'user'])],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ], [
+            'name.required' => 'Nama lengkap wajib diisi.',
+            'npm.required' => 'NPM / Member ID wajib diisi.',
+            'npm.unique' => 'NPM / Member ID sudah terdaftar.',
+            'address.required' => 'Alamat wajib diisi.',
+            'phone.required' => 'Nomor telepon wajib diisi.',
+            'phone.regex' => 'Format telepon wajib xxxx-xxxx-xxxx (12 digit angka).',
+            'email.required' => 'Email wajib diisi.',
+            'email.email' => 'Format email tidak valid.',
+            'email.regex' => 'Format email wajib seperti xxx@xxx.xxx.',
+            'email.unique' => 'Email sudah terdaftar.',
+            'role.required' => 'Role wajib dipilih.',
+            'password.required' => 'Password wajib diisi.',
+            'password.min' => 'Password minimal 8 karakter.',
+            'password.confirmed' => 'Konfirmasi password tidak sama.',
+            'photo.image' => 'File harus berupa gambar yang valid.',
+            'photo.mimes' => 'Format foto harus JPG, JPEG, PNG, atau WEBP.',
+            'photo.max' => 'Ukuran foto maksimal 2 MB.',
+        ]);
+
+        $photoPath = $request->hasFile('photo')
+            ? $request->file('photo')->store('avatars', 'public')
+            : null;
+
+        User::query()->create([
+            'name' => $validated['name'],
+            'npm' => $validated['npm'],
+            'address' => $validated['address'],
+            'phone' => $validated['phone'],
+            'email' => $validated['email'],
+            'role' => $validated['role'],
+            'password' => Hash::make($validated['password']),
+            'photo' => $photoPath,
+        ]);
+
+        return redirect()->route('admin.users.index')
+            ->with('success', 'User baru berhasil ditambahkan.');
+    }
+
+    public function edit(User $user): View
+    {
+        return view('admin.users.edit', compact('user'));
+    }
+
+    public function update(Request $request, User $user): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'min:3', 'max:100'],
+            'npm' => ['required', 'string', 'max:30', Rule::unique('users', 'npm')->ignore($user->id)],
+            'address' => ['required', 'string', 'min:5', 'max:500'],
+            'phone' => ['required', 'regex:/^\d{4}-\d{4}-\d{4}$/'],
+            'email' => [
+                'required',
+                'string',
+                'email',
+                'regex:/^[^@\s]+@[^@\s]+\.[^@\s]+$/',
+                'max:150',
+                Rule::unique('users', 'email')->ignore($user->id),
+            ],
+            'role' => ['required', Rule::in(['admin', 'user'])],
+            'password' => ['nullable', 'string', 'min:8', 'confirmed'],
+            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ], [
+            'name.required' => 'Nama lengkap wajib diisi.',
+            'npm.required' => 'NPM / Member ID wajib diisi.',
+            'npm.unique' => 'NPM / Member ID sudah dipakai akun lain.',
+            'address.required' => 'Alamat wajib diisi.',
+            'phone.required' => 'Nomor telepon wajib diisi.',
+            'phone.regex' => 'Format telepon wajib xxxx-xxxx-xxxx (12 digit angka).',
+            'email.required' => 'Email wajib diisi.',
+            'email.regex' => 'Format email wajib seperti xxx@xxx.xxx.',
+            'email.unique' => 'Email sudah dipakai akun lain.',
+            'role.required' => 'Role wajib dipilih.',
+            'password.min' => 'Password baru minimal 8 karakter.',
+            'password.confirmed' => 'Konfirmasi password baru tidak sama.',
+            'photo.image' => 'File harus berupa gambar yang valid.',
+            'photo.mimes' => 'Format foto harus JPG, JPEG, PNG, atau WEBP.',
+            'photo.max' => 'Ukuran foto maksimal 2 MB.',
+        ]);
+
+        if ($user->id === $request->user()->id && $validated['role'] !== 'admin') {
+            return back()
+                ->withErrors(['role' => 'Anda tidak dapat menurunkan role akun Anda sendiri.'])
+                ->withInput();
+        }
+
+        $data = [
+            'name' => $validated['name'],
+            'npm' => $validated['npm'],
+            'address' => $validated['address'],
+            'phone' => $validated['phone'],
+            'email' => $validated['email'],
+            'role' => $validated['role'],
+        ];
+
+        if ($request->filled('password')) {
+            $data['password'] = Hash::make($validated['password']);
+        }
+
+        if ($request->hasFile('photo')) {
+            if ($user->photo && Storage::disk('public')->exists($user->photo)) {
+                Storage::disk('public')->delete($user->photo);
+            }
+
+            $data['photo'] = $request->file('photo')->store('avatars', 'public');
+        }
+
+        $user->update($data);
+
+        return redirect()->route('admin.users.index')
+            ->with('success', 'Data user berhasil diperbarui.');
+    }
+
+    public function destroy(Request $request, User $user): RedirectResponse
+    {
+        if ($user->id === $request->user()->id) {
+            return redirect()->route('admin.users.index')
+                ->with('error', 'Anda tidak dapat menghapus akun Anda sendiri.');
+        }
+
+        // Bersihkan seluruh file gambar milik user sebelum cascade delete DB
+        if ($user->photo && Storage::disk('public')->exists($user->photo)) {
+            Storage::disk('public')->delete($user->photo);
+        }
+
+        $user->galleries()->get(['image'])->each(function ($gallery): void {
+            if ($gallery->image && Storage::disk('public')->exists($gallery->image)) {
+                Storage::disk('public')->delete($gallery->image);
+            }
+        });
+
+        $user->articles()->get(['thumbnail'])->each(function ($article): void {
+            if ($article->thumbnail && Storage::disk('public')->exists($article->thumbnail)) {
+                Storage::disk('public')->delete($article->thumbnail);
+            }
+        });
+
+        $user->delete();
+
+        return redirect()->route('admin.users.index')
+            ->with('success', 'User beserta seluruh karyanya berhasil dihapus.');
+    }
+}
+</file>
+
 <file path="app/Http/Controllers/User/ArticleController.php">
 <?php
 
@@ -11859,9 +12798,14 @@ class GalleryPolicy
 
 namespace App\Providers;
 
+use App\Models\Contact;
 use App\Models\SiteProfile;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -11872,8 +12816,26 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        RateLimiter::for('login', function (Request $request): Limit {
+            $email = Str::transliterate(Str::lower((string) $request->string('email')));
+
+            return Limit::perMinute(5)
+                ->by($email.'|'.$request->ip())
+                ->response(function () {
+                    return back()
+                        ->withErrors(['email' => 'Terlalu banyak percobaan login. Silakan coba lagi dalam 1 menit.'])
+                        ->onlyInput('email');
+                });
+        });
+
         View::composer('layouts.public', function ($view): void {
             $view->with('site', once(fn (): ?SiteProfile => SiteProfile::query()->first()));
+        });
+
+        View::composer('layouts.admin', function ($view): void {
+            $view->with('unreadContactsCount', once(
+                fn (): int => Contact::query()->where('is_read', false)->count()
+            ));
         });
     }
 }
@@ -11986,7 +12948,7 @@ return [
     |
     */
 
-    'timezone' => 'UTC',
+    'timezone' => 'Asia/Jakarta',
 
     /*
     |--------------------------------------------------------------------------
@@ -13977,231 +14939,2045 @@ Disallow:
 //
 </file>
 
-<file path="resources/views/auth/login.blade.php">
-<!DOCTYPE html>
-<html lang="id" data-bs-theme="dark">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Login - SetupSpace</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-</head>
-<body class="bg-body-tertiary d-flex align-items-center min-vh-100 py-5">
-    <div class="container" style="max-width: 440px;">
-        <div class="card border-secondary-subtle shadow-lg rounded-4">
-            <div class="card-body p-4 p-md-5">
-                <h3 class="fw-bold mb-1">SetupSpace</h3>
-                <p class="text-secondary small mb-4">Masuk untuk membagikan Desk Setup & Artikelmu.</p>
+<file path="resources/views/admin/articles/create.blade.php">
+@extends('layouts.admin')
 
-                @if (session('success'))
-                    <div class="alert alert-success py-2 small">{{ session('success') }}</div>
-                @endif
-                @if (session('error'))
-                    <div class="alert alert-danger py-2 small">{{ session('error') }}</div>
-                @endif
+@section('title', 'Tambah Artikel — Admin SetupSpace')
+@section('header', 'Tambah Artikel Baru')
 
-                <form action="{{ route('login.post') }}" method="POST" novalidate>
-                    @csrf
+@section('content')
+    <div class="max-w-3xl rounded-2xl border border-slate-800 bg-slate-900/70 p-6 sm:p-8">
+        <form action="{{ route('admin.articles.store') }}" method="POST" enctype="multipart/form-data" class="flex flex-col gap-5" novalidate>
+            @csrf
 
-                    <div class="mb-3">
-                        <label for="email" class="form-label">Email</label>
-                        <input type="email" id="email" name="email" value="{{ old('email') }}"
-                               class="form-control @error('email') is-invalid @enderror"
-                               placeholder="nama@domain.com" required autofocus>
-                        @error('email')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                        @enderror
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="password" class="form-label">Password</label>
-                        <input type="password" id="password" name="password"
-                               class="form-control @error('password') is-invalid @enderror"
-                               placeholder="Minimal 8 karakter" required>
-                        @error('password')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                        @enderror
-                    </div>
-
-                    <div class="form-check mb-4">
-                        <input type="checkbox" class="form-check-input" id="remember" name="remember">
-                        <label class="form-check-label small text-secondary" for="remember">Ingat saya</label>
-                    </div>
-
-                    <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold">Login</button>
-                </form>
-
-                <p class="text-center small text-secondary mt-4 mb-0">
-                    Belum punya akun? <a href="{{ route('register') }}" class="text-decoration-none">Daftar sekarang</a>
-                </p>
+            <div>
+                <label for="title" class="mb-1.5 block text-sm font-medium text-slate-300">Judul Artikel</label>
+                <input type="text" id="title" name="title" value="{{ old('title') }}"
+                       class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('title') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                @error('title')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
             </div>
-        </div>
-    </div>
-</body>
-</html>
-</file>
 
-<file path="resources/views/auth/register.blade.php">
-<!DOCTYPE html>
-<html lang="id" data-bs-theme="dark">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Register - SetupSpace</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-</head>
-<body class="bg-body-tertiary py-5">
-    <div class="container" style="max-width: 720px;">
-        <div class="card border-secondary-subtle shadow-lg rounded-4">
-            <div class="card-body p-4 p-md-5">
-                <h3 class="fw-bold mb-1">Buat Akun SetupSpace</h3>
-                <p class="text-secondary small mb-4">Lengkapi seluruh data berikut untuk bergabung ke komunitas.</p>
+            <div class="grid gap-5 sm:grid-cols-3">
+                <div>
+                    <label for="user_id" class="mb-1.5 block text-sm font-medium text-slate-300">Penulis</label>
+                    <select id="user_id" name="user_id"
+                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('user_id') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                        @foreach ($users as $user)
+                            <option value="{{ $user->id }}" @selected(old('user_id', auth()->id()) == $user->id)>{{ $user->name }}</option>
+                        @endforeach
+                    </select>
+                    @error('user_id')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
 
-                <form action="{{ route('register.post') }}" method="POST" enctype="multipart/form-data" novalidate>
-                    @csrf
+                <div>
+                    <label for="category_id" class="mb-1.5 block text-sm font-medium text-slate-300">Kategori</label>
+                    <select id="category_id" name="category_id"
+                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('category_id') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                        <option value="">-- Pilih Kategori --</option>
+                        @foreach ($categories as $category)
+                            <option value="{{ $category->id }}" @selected(old('category_id') == $category->id)>{{ $category->name }}</option>
+                        @endforeach
+                    </select>
+                    @error('category_id')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
 
-                    <div class="row g-3">
-                        <div class="col-md-6">
-                            <label for="name" class="form-label">Nama Lengkap</label>
-                            <input type="text" id="name" name="name" value="{{ old('name') }}"
-                                   class="form-control @error('name') is-invalid @enderror"
-                                   placeholder="Contoh: Raka Pratama" required>
-                            @error('name')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <div class="col-md-6">
-                            <label for="npm" class="form-label">NPM / Member ID</label>
-                            <input type="text" id="npm" name="npm" value="{{ old('npm') }}"
-                                   class="form-control @error('npm') is-invalid @enderror"
-                                   placeholder="Contoh: DEV-2026-010" required>
-                            @error('npm')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <div class="col-12">
-                            <label for="address" class="form-label">Alamat</label>
-                            <textarea id="address" name="address" rows="2"
-                                      class="form-control @error('address') is-invalid @enderror"
-                                      placeholder="Alamat lengkap Anda" required>{{ old('address') }}</textarea>
-                            @error('address')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <div class="col-md-6">
-                            <label for="phone" class="form-label">Telepon</label>
-                            <input type="text" id="phone" name="phone" value="{{ old('phone') }}"
-                                maxlength="14" inputmode="numeric"
-                                class="form-control @error('phone') is-invalid @enderror"
-                                placeholder="xxxx-xxxx-xxxx" required>
-                            <div class="form-text">Otomatis terformat 12 digit (xxxx-xxxx-xxxx).</div>
-                            @error('phone')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <div class="col-md-6">
-                            <label for="email" class="form-label">Email</label>
-                            <input type="email" id="email" name="email" value="{{ old('email') }}"
-                                   class="form-control @error('email') is-invalid @enderror"
-                                   placeholder="xxx@xxx.xxx" required>
-                            @error('email')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <div class="col-md-6">
-                            <label for="password" class="form-label">Password</label>
-                            <input type="password" id="password" name="password"
-                                   class="form-control @error('password') is-invalid @enderror"
-                                   placeholder="Minimal 8 karakter" required>
-                            @error('password')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <div class="col-md-6">
-                            <label for="password_confirmation" class="form-label">Konfirmasi Password</label>
-                            <input type="password" id="password_confirmation" name="password_confirmation"
-                                   class="form-control"
-                                   placeholder="Ulangi password" required>
-                        </div>
-
-                        <div class="col-md-6">
-                            <label for="photo" class="form-label">Upload Foto Profil</label>
-                            <input type="file" id="photo" name="photo"
-                                   accept=".jpg,.jpeg,.png,.webp"
-                                   class="form-control @error('photo') is-invalid @enderror" required>
-                            <div class="form-text">Format: JPG/JPEG/PNG/WEBP, maks. 2 MB.</div>
-                            @error('photo')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                            <img id="photo-preview" src="#" alt="Preview Foto"
-                                 class="mt-2 rounded-circle object-fit-cover border d-none"
-                                 style="width: 72px; height: 72px;">
-                        </div>
-
-                        <div class="col-md-6">
-                            <label for="captcha" class="form-label">Captcha</label>
-                            <div class="d-flex align-items-center gap-2 mb-2">
-                                <img id="captcha-img" src="{{ route('captcha.image') }}" alt="Captcha"
-                                     class="rounded border border-secondary-subtle">
-                                <button type="button" id="refresh-captcha" class="btn btn-outline-secondary btn-sm">
-                                    Refresh
-                                </button>
-                            </div>
-                            <input type="text" id="captcha" name="captcha" autocomplete="off"
-                                   class="form-control text-uppercase @error('captcha') is-invalid @enderror"
-                                   placeholder="Masukkan 5 karakter di atas" required>
-                            @error('captcha')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-                    </div>
-
-                    <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold mt-4">Daftar</button>
-                </form>
-
-                <p class="text-center small text-secondary mt-4 mb-0">
-                    Sudah punya akun? <a href="{{ route('login') }}" class="text-decoration-none">Login di sini</a>
-                </p>
+                <div>
+                    <label for="status" class="mb-1.5 block text-sm font-medium text-slate-300">Status</label>
+                    <select id="status" name="status"
+                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('status') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                        <option value="published" @selected(old('status', 'published') === 'published')>Terbit</option>
+                        <option value="draft" @selected(old('status') === 'draft')>Draft</option>
+                    </select>
+                    @error('status')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
             </div>
-        </div>
-    </div>
 
+            <div>
+                <label for="thumbnail" class="mb-1.5 block text-sm font-medium text-slate-300">Thumbnail (Opsional)</label>
+                <input type="file" id="thumbnail" name="thumbnail" accept=".jpg,.jpeg,.png,.webp"
+                       class="w-full rounded-xl border bg-slate-950/70 px-3 py-2 text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-amber-300 {{ $errors->has('thumbnail') ? 'border-rose-500' : 'border-slate-700' }}">
+                @error('thumbnail')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+                <img id="thumbnail-preview" src="#" alt="Preview" class="mt-3 hidden aspect-video max-h-52 w-auto rounded-xl border border-slate-700 object-cover">
+            </div>
+
+            <div>
+                <label for="content" class="mb-1.5 block text-sm font-medium text-slate-300">Isi Artikel</label>
+                <textarea id="content" name="content" rows="10"
+                          class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm leading-relaxed text-white outline-none {{ $errors->has('content') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">{{ old('content') }}</textarea>
+                @error('content')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div class="flex flex-wrap gap-3 pt-2">
+                <button type="submit" class="rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-400">
+                    Simpan Artikel
+                </button>
+                <a href="{{ route('admin.articles.index') }}" class="rounded-xl border border-slate-700 px-5 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800">
+                    Batal
+                </a>
+            </div>
+        </form>
+    </div>
+@endsection
+
+@push('scripts')
     <script>
-        // 1. Auto-format telepon: xxxx-xxxx-xxxx
-        document.getElementById('phone').addEventListener('input', function (e) {
-            const digits = e.target.value.replace(/\D/g, '').slice(0, 12);
-            e.target.value = digits.match(/.{1,4}/g)?.join('-') ?? '';
-        });
-
-        // 2. Refresh gambar captcha tanpa reload halaman
-        document.getElementById('refresh-captcha').addEventListener('click', function () {
-            document.getElementById('captcha-img').src = '{{ route('captcha.image') }}?t=' + Date.now();
-        });
-
-        // 3. Preview foto sebelum diunggah
-        document.getElementById('photo').addEventListener('change', function (e) {
+        document.getElementById('thumbnail')?.addEventListener('change', (e) => {
             const file = e.target.files[0];
-            const preview = document.getElementById('photo-preview');
+            const preview = document.getElementById('thumbnail-preview');
             if (!file) {
-                preview.classList.add('d-none');
+                preview?.classList.add('hidden');
                 return;
             }
             const reader = new FileReader();
-            reader.onload = function (evt) {
+            reader.onload = (evt) => {
                 preview.src = evt.target.result;
-                preview.classList.remove('d-none');
+                preview.classList.remove('hidden');
             };
             reader.readAsDataURL(file);
         });
     </script>
-</body>
-</html>
+@endpush
+</file>
+
+<file path="resources/views/admin/articles/edit.blade.php">
+@extends('layouts.admin')
+
+@section('title', 'Edit Artikel — Admin SetupSpace')
+@section('header', 'Edit Artikel')
+
+@section('content')
+    @php
+        $hasThumbnail = $article->thumbnail && \Illuminate\Support\Facades\Storage::disk('public')->exists($article->thumbnail);
+    @endphp
+
+    <div class="max-w-3xl rounded-2xl border border-slate-800 bg-slate-900/70 p-6 sm:p-8">
+        <form action="{{ route('admin.articles.update', $article) }}" method="POST" enctype="multipart/form-data" class="flex flex-col gap-5" novalidate>
+            @csrf
+            @method('PUT')
+
+            <div>
+                <label for="title" class="mb-1.5 block text-sm font-medium text-slate-300">Judul Artikel</label>
+                <input type="text" id="title" name="title" value="{{ old('title', $article->title) }}"
+                       class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('title') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                @error('title')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div class="grid gap-5 sm:grid-cols-3">
+                <div>
+                    <label for="user_id" class="mb-1.5 block text-sm font-medium text-slate-300">Penulis</label>
+                    <select id="user_id" name="user_id"
+                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('user_id') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                        @foreach ($users as $user)
+                            <option value="{{ $user->id }}" @selected(old('user_id', $article->user_id) == $user->id)>{{ $user->name }}</option>
+                        @endforeach
+                    </select>
+                    @error('user_id')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="category_id" class="mb-1.5 block text-sm font-medium text-slate-300">Kategori</label>
+                    <select id="category_id" name="category_id"
+                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('category_id') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                        @foreach ($categories as $category)
+                            <option value="{{ $category->id }}" @selected(old('category_id', $article->category_id) == $category->id)>{{ $category->name }}</option>
+                        @endforeach
+                    </select>
+                    @error('category_id')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="status" class="mb-1.5 block text-sm font-medium text-slate-300">Status</label>
+                    <select id="status" name="status"
+                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('status') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                        <option value="published" @selected(old('status', $article->status) === 'published')>Terbit</option>
+                        <option value="draft" @selected(old('status', $article->status) === 'draft')>Draft</option>
+                    </select>
+                    @error('status')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+            </div>
+
+            <div>
+                <label for="thumbnail" class="mb-1.5 block text-sm font-medium text-slate-300">Ganti Thumbnail (Opsional)</label>
+                @if ($hasThumbnail)
+                    <img id="thumbnail-preview" src="{{ asset('storage/'.$article->thumbnail) }}" alt="{{ $article->title }}"
+                         class="mb-3 aspect-video max-h-52 w-auto rounded-xl border border-slate-700 object-cover">
+                @else
+                    <img id="thumbnail-preview" src="#" alt="Preview"
+                         class="mb-3 hidden aspect-video max-h-52 w-auto rounded-xl border border-slate-700 object-cover">
+                @endif
+                <input type="file" id="thumbnail" name="thumbnail" accept=".jpg,.jpeg,.png,.webp"
+                       class="w-full rounded-xl border bg-slate-950/70 px-3 py-2 text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-amber-300 {{ $errors->has('thumbnail') ? 'border-rose-500' : 'border-slate-700' }}">
+                @error('thumbnail')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div>
+                <label for="content" class="mb-1.5 block text-sm font-medium text-slate-300">Isi Artikel</label>
+                <textarea id="content" name="content" rows="10"
+                          class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm leading-relaxed text-white outline-none {{ $errors->has('content') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">{{ old('content', $article->content) }}</textarea>
+                @error('content')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div class="flex flex-wrap gap-3 pt-2">
+                <button type="submit" class="rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-400">
+                    Simpan Perubahan
+                </button>
+                <a href="{{ route('admin.articles.index') }}" class="rounded-xl border border-slate-700 px-5 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800">
+                    Batal
+                </a>
+            </div>
+        </form>
+    </div>
+@endsection
+
+@push('scripts')
+    <script>
+        document.getElementById('thumbnail')?.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) {
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                const preview = document.getElementById('thumbnail-preview');
+                preview.src = evt.target.result;
+                preview.classList.remove('hidden');
+            };
+            reader.readAsDataURL(file);
+        });
+    </script>
+@endpush
+</file>
+
+<file path="resources/views/admin/articles/index.blade.php">
+@extends('layouts.admin')
+
+@section('title', 'Kelola Artikel — Admin SetupSpace')
+@section('header', 'Kelola Artikel')
+
+@section('header_actions')
+    <a href="{{ route('admin.articles.create') }}"
+       class="rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400">
+        + Tambah Artikel
+    </a>
+@endsection
+
+@section('content')
+    <form action="{{ route('admin.articles.index') }}" method="GET" class="mb-6 flex flex-wrap gap-3">
+        <input type="search" name="q" value="{{ $search }}"
+               placeholder="Cari judul atau penulis..."
+               class="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-amber-500 sm:w-64">
+        <select name="category_id"
+                class="rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500">
+            <option value="">Semua Kategori</option>
+            @foreach ($categories as $category)
+                <option value="{{ $category->id }}" @selected($categoryId === $category->id)>{{ $category->name }}</option>
+            @endforeach
+        </select>
+        <select name="status"
+                class="rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500">
+            <option value="">Semua Status</option>
+            <option value="published" @selected($status === 'published')>Terbit</option>
+            <option value="draft" @selected($status === 'draft')>Draft</option>
+        </select>
+        <button type="submit" class="rounded-xl bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700">
+            Filter
+        </button>
+        @if ($search !== '' || $status !== '' || $categoryId > 0)
+            <a href="{{ route('admin.articles.index') }}" class="rounded-xl px-3 py-2 text-sm text-amber-400 hover:underline">Reset</a>
+        @endif
+    </form>
+
+    <div class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70">
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead class="border-b border-slate-800 bg-slate-900 text-xs font-semibold tracking-wider text-slate-400 uppercase">
+                    <tr>
+                        <th class="px-5 py-3.5">Judul</th>
+                        <th class="px-5 py-3.5">Penulis</th>
+                        <th class="px-5 py-3.5">Kategori</th>
+                        <th class="px-5 py-3.5">Status</th>
+                        <th class="px-5 py-3.5">Dibaca</th>
+                        <th class="px-5 py-3.5 text-right">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/80">
+                    @forelse ($articles as $article)
+                        <tr class="transition hover:bg-slate-800/40">
+                            <td class="max-w-xs truncate px-5 py-4 font-medium text-white">{{ $article->title }}</td>
+                            <td class="whitespace-nowrap px-5 py-4 text-xs text-slate-300">{{ $article->user->name }}</td>
+                            <td class="whitespace-nowrap px-5 py-4 text-xs text-slate-300">{{ $article->category->name }}</td>
+                            <td class="whitespace-nowrap px-5 py-4">
+                                <span class="rounded-full px-2.5 py-0.5 text-xs font-medium {{ $article->status === 'published' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300' }}">
+                                    {{ $article->status === 'published' ? 'Terbit' : 'Draft' }}
+                                </span>
+                            </td>
+                            <td class="whitespace-nowrap px-5 py-4 text-xs text-slate-400">{{ number_format($article->views) }}</td>
+                            <td class="whitespace-nowrap px-5 py-4 text-right">
+                                <div class="inline-flex items-center gap-2 text-xs font-medium">
+                                    @if ($article->status === 'published')
+                                        <a href="{{ route('article.show', $article) }}"
+                                           class="rounded-lg border border-slate-700 px-2.5 py-1 text-slate-300 hover:border-slate-500 hover:text-white">
+                                            Lihat
+                                        </a>
+                                    @endif
+                                    <a href="{{ route('admin.articles.edit', $article) }}"
+                                       class="rounded-lg bg-amber-500/15 px-2.5 py-1 text-amber-300 hover:bg-amber-500/25">
+                                        Edit
+                                    </a>
+                                    <form action="{{ route('admin.articles.destroy', $article) }}" method="POST"
+                                          onsubmit="return confirm('Yakin ingin menghapus artikel ini?')">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="rounded-lg bg-rose-500/10 px-2.5 py-1 text-rose-400 hover:bg-rose-500/20">
+                                            Hapus
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="6" class="px-5 py-12 text-center text-slate-500">Belum ada data artikel.</td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="mt-6">
+        {{ $articles->links() }}
+    </div>
+@endsection
+</file>
+
+<file path="resources/views/admin/categories/create.blade.php">
+@extends('layouts.admin')
+
+@section('title', 'Tambah Kategori — Admin SetupSpace')
+@section('header', 'Tambah Kategori Baru')
+
+@section('content')
+    <div class="max-w-xl rounded-2xl border border-slate-800 bg-slate-900/70 p-6 sm:p-8">
+        <form action="{{ route('admin.categories.store') }}" method="POST" class="flex flex-col gap-5" novalidate>
+            @csrf
+
+            <div>
+                <label for="name" class="mb-1.5 block text-sm font-medium text-slate-300">Nama Kategori</label>
+                <input type="text" id="name" name="name" value="{{ old('name') }}"
+                       placeholder="Contoh: Minimalist Setup"
+                       class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('name') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                @error('name')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div>
+                <label for="type" class="mb-1.5 block text-sm font-medium text-slate-300">Tipe Penggunaan</label>
+                <select id="type" name="type"
+                        class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('type') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                    <option value="all" @selected(old('type', 'all') === 'all')>Galeri &amp; Artikel</option>
+                    <option value="gallery" @selected(old('type') === 'gallery')>Khusus Galeri</option>
+                    <option value="article" @selected(old('type') === 'article')>Khusus Artikel</option>
+                </select>
+                @error('type')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div class="flex flex-wrap gap-3 pt-2">
+                <button type="submit" class="rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-400">
+                    Simpan Kategori
+                </button>
+                <a href="{{ route('admin.categories.index') }}" class="rounded-xl border border-slate-700 px-5 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800">
+                    Batal
+                </a>
+            </div>
+        </form>
+    </div>
+@endsection
+</file>
+
+<file path="resources/views/admin/categories/edit.blade.php">
+@extends('layouts.admin')
+
+@section('title', 'Edit Kategori — Admin SetupSpace')
+@section('header', 'Edit Kategori')
+
+@section('content')
+    <div class="max-w-xl rounded-2xl border border-slate-800 bg-slate-900/70 p-6 sm:p-8">
+        <form action="{{ route('admin.categories.update', $category) }}" method="POST" class="flex flex-col gap-5" novalidate>
+            @csrf
+            @method('PUT')
+
+            <div>
+                <label for="name" class="mb-1.5 block text-sm font-medium text-slate-300">Nama Kategori</label>
+                <input type="text" id="name" name="name" value="{{ old('name', $category->name) }}"
+                       class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('name') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                <p class="mt-1 text-xs text-slate-500">Slug saat ini: <code>{{ $category->slug }}</code> (otomatis diperbarui jika nama diubah).</p>
+                @error('name')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div>
+                <label for="type" class="mb-1.5 block text-sm font-medium text-slate-300">Tipe Penggunaan</label>
+                <select id="type" name="type"
+                        class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('type') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                    <option value="all" @selected(old('type', $category->type) === 'all')>Galeri &amp; Artikel</option>
+                    <option value="gallery" @selected(old('type', $category->type) === 'gallery')>Khusus Galeri</option>
+                    <option value="article" @selected(old('type', $category->type) === 'article')>Khusus Artikel</option>
+                </select>
+                @error('type')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div class="flex flex-wrap gap-3 pt-2">
+                <button type="submit" class="rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-400">
+                    Simpan Perubahan
+                </button>
+                <a href="{{ route('admin.categories.index') }}" class="rounded-xl border border-slate-700 px-5 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800">
+                    Batal
+                </a>
+            </div>
+        </form>
+    </div>
+@endsection
+</file>
+
+<file path="resources/views/admin/categories/index.blade.php">
+@extends('layouts.admin')
+
+@section('title', 'Kategori / Menu — Admin SetupSpace')
+@section('header', 'Kelola Kategori / Menu')
+
+@section('header_actions')
+    <a href="{{ route('admin.categories.create') }}"
+       class="rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400">
+        + Tambah Kategori
+    </a>
+@endsection
+
+@section('content')
+    <div class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70">
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead class="border-b border-slate-800 bg-slate-900 text-xs font-semibold tracking-wider text-slate-400 uppercase">
+                    <tr>
+                        <th class="px-5 py-3.5">Nama</th>
+                        <th class="px-5 py-3.5">Slug</th>
+                        <th class="px-5 py-3.5">Tipe</th>
+                        <th class="px-5 py-3.5">Digunakan</th>
+                        <th class="px-5 py-3.5 text-right">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/80">
+                    @forelse ($categories as $category)
+                        @php
+                            $typeClass = match ($category->type) {
+                                'gallery' => 'bg-sky-500/15 text-sky-300',
+                                'article' => 'bg-cyan-500/15 text-cyan-300',
+                                default => 'bg-emerald-500/15 text-emerald-300',
+                            };
+                            $typeLabel = match ($category->type) {
+                                'gallery' => 'Khusus Galeri',
+                                'article' => 'Khusus Artikel',
+                                default => 'Galeri & Artikel',
+                            };
+                        @endphp
+                        <tr class="transition hover:bg-slate-800/40">
+                            <td class="px-5 py-4 font-medium text-white">{{ $category->name }}</td>
+                            <td class="px-5 py-4 font-mono text-xs text-slate-400">{{ $category->slug }}</td>
+                            <td class="whitespace-nowrap px-5 py-4">
+                                <span class="rounded-full px-2.5 py-0.5 text-xs font-medium {{ $typeClass }}">{{ $typeLabel }}</span>
+                            </td>
+                            <td class="whitespace-nowrap px-5 py-4 text-xs text-slate-300">
+                                {{ $category->galleries_count }} Setup &middot; {{ $category->articles_count }} Artikel
+                            </td>
+                            <td class="whitespace-nowrap px-5 py-4 text-right">
+                                <div class="inline-flex items-center gap-2 text-xs font-medium">
+                                    <a href="{{ route('admin.categories.edit', $category) }}"
+                                       class="rounded-lg bg-amber-500/15 px-2.5 py-1 text-amber-300 hover:bg-amber-500/25">
+                                        Edit
+                                    </a>
+                                    <form action="{{ route('admin.categories.destroy', $category) }}" method="POST"
+                                          onsubmit="return confirm('Yakin ingin menghapus kategori ini?')">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="rounded-lg bg-rose-500/10 px-2.5 py-1 text-rose-400 hover:bg-rose-500/20">
+                                            Hapus
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="5" class="px-5 py-12 text-center text-slate-500">Belum ada kategori.</td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="mt-6">
+        {{ $categories->links() }}
+    </div>
+@endsection
+</file>
+
+<file path="resources/views/admin/contacts/index.blade.php">
+@extends('layouts.admin')
+
+@section('title', 'Pesan Contact Us — Admin SetupSpace')
+@section('header', 'Kotak Masuk Contact Us')
+
+@section('content')
+    <form action="{{ route('admin.contacts.index') }}" method="GET" class="mb-6 flex flex-wrap gap-3">
+        <input type="search" name="q" value="{{ $search }}"
+               placeholder="Cari pengirim, email, atau subjek..."
+               class="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-amber-500 sm:w-72">
+        <select name="status"
+                class="rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500">
+            <option value="">Semua Status</option>
+            <option value="unread" @selected($status === 'unread')>Belum Dibaca</option>
+            <option value="read" @selected($status === 'read')>Sudah Dibaca</option>
+        </select>
+        <button type="submit" class="rounded-xl bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700">
+            Filter
+        </button>
+        @if ($search !== '' || $status !== '')
+            <a href="{{ route('admin.contacts.index') }}" class="rounded-xl px-3 py-2 text-sm text-amber-400 hover:underline">Reset</a>
+        @endif
+    </form>
+
+    <div class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70">
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead class="border-b border-slate-800 bg-slate-900 text-xs font-semibold tracking-wider text-slate-400 uppercase">
+                    <tr>
+                        <th class="px-5 py-3.5">Pengirim</th>
+                        <th class="px-5 py-3.5">Subjek</th>
+                        <th class="px-5 py-3.5">Status</th>
+                        <th class="px-5 py-3.5">Tanggal</th>
+                        <th class="px-5 py-3.5 text-right">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/80">
+                    @forelse ($contacts as $contact)
+                        <tr class="transition hover:bg-slate-800/40 {{ $contact->is_read ? '' : 'bg-amber-500/5' }}">
+                            <td class="px-5 py-3.5">
+                                <div class="{{ $contact->is_read ? 'font-normal text-slate-200' : 'font-semibold text-white' }}">
+                                    {{ $contact->name }}
+                                </div>
+                                <div class="text-xs text-slate-500">{{ $contact->email }}</div>
+                            </td>
+                            <td class="max-w-sm truncate px-5 py-3.5">
+                                <a href="{{ route('admin.contacts.show', $contact) }}"
+                                   class="{{ $contact->is_read ? 'text-slate-300' : 'font-semibold text-amber-300' }} hover:underline">
+                                    {{ $contact->subject }}
+                                </a>
+                            </td>
+                            <td class="whitespace-nowrap px-5 py-3.5">
+                                <span class="rounded-full px-2.5 py-0.5 text-xs font-medium {{ $contact->is_read ? 'bg-slate-700/60 text-slate-300' : 'bg-rose-500/15 text-rose-300' }}">
+                                    {{ $contact->is_read ? 'Dibaca' : 'Baru' }}
+                                </span>
+                            </td>
+                            <td class="whitespace-nowrap px-5 py-3.5 text-xs text-slate-500">{{ $contact->created_at->format('d M Y') }}</td>
+                            <td class="whitespace-nowrap px-5 py-3.5 text-right">
+                                <div class="inline-flex items-center gap-2 text-xs font-medium">
+                                    <a href="{{ route('admin.contacts.show', $contact) }}"
+                                       class="rounded-lg bg-amber-500/15 px-2.5 py-1 text-amber-300 hover:bg-amber-500/25">
+                                        Baca
+                                    </a>
+                                    <form action="{{ route('admin.contacts.toggle', $contact) }}" method="POST">
+                                        @csrf
+                                        @method('PATCH')
+                                        <button type="submit" class="rounded-lg border border-slate-700 px-2.5 py-1 text-slate-300 hover:bg-slate-800">
+                                            {{ $contact->is_read ? 'Tandai Baru' : 'Tandai Dibaca' }}
+                                        </button>
+                                    </form>
+                                    <form action="{{ route('admin.contacts.destroy', $contact) }}" method="POST"
+                                          onsubmit="return confirm('Hapus pesan ini?')">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="rounded-lg bg-rose-500/10 px-2.5 py-1 text-rose-400 hover:bg-rose-500/20">
+                                            Hapus
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="5" class="px-5 py-12 text-center text-slate-500">Tidak ada pesan masuk.</td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="mt-6">
+        {{ $contacts->links() }}
+    </div>
+@endsection
+</file>
+
+<file path="resources/views/admin/contacts/show.blade.php">
+@extends('layouts.admin')
+
+@section('title', 'Detail Pesan — Admin SetupSpace')
+@section('header', 'Detail Pesan Contact Us')
+
+@section('content')
+    <div class="max-w-3xl">
+        <a href="{{ route('admin.contacts.index') }}" class="inline-flex items-center gap-2 text-sm text-slate-400 transition hover:text-amber-400">
+            &larr; Kembali ke Kotak Masuk
+        </a>
+
+        <article class="mt-5 rounded-2xl border border-slate-800 bg-slate-900/70 p-6 sm:p-8">
+            <div class="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-5">
+                <div>
+                    <h2 class="text-xl font-bold text-white">{{ $contact->subject }}</h2>
+                    <p class="mt-1 text-sm text-slate-400">
+                        Dari <strong class="text-slate-200">{{ $contact->name }}</strong>
+                        &lt;{{ $contact->email }}&gt;
+                    </p>
+                    <p class="mt-1 text-xs text-slate-500">Diterima pada {{ $contact->created_at->format('d M Y, H:i') }}</p>
+                </div>
+
+                <span class="rounded-full px-3 py-1 text-xs font-semibold {{ $contact->is_read ? 'bg-slate-700/60 text-slate-300' : 'bg-rose-500/15 text-rose-300' }}">
+                    {{ $contact->is_read ? 'Sudah Dibaca' : 'Belum Dibaca' }}
+                </span>
+            </div>
+
+            <div class="py-6 whitespace-pre-line text-sm leading-7 text-slate-200">
+                {{ $contact->message }}
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3 border-t border-slate-800 pt-5 text-xs font-semibold">
+                <a href="mailto:{{ $contact->email }}?subject={{ rawurlencode('Re: ' . $contact->subject) }}"
+                   class="rounded-xl bg-amber-500 px-4 py-2.5 text-slate-950 transition hover:bg-amber-400">
+                    Balas via Email
+                </a>
+
+                <form action="{{ route('admin.contacts.toggle', $contact) }}" method="POST">
+                    @csrf
+                    @method('PATCH')
+                    <button type="submit" class="rounded-xl border border-slate-700 px-4 py-2.5 text-slate-200 hover:bg-slate-800">
+                        {{ $contact->is_read ? 'Tandai Belum Dibaca' : 'Tandai Sudah Dibaca' }}
+                    </button>
+                </form>
+
+                <form action="{{ route('admin.contacts.destroy', $contact) }}" method="POST"
+                      onsubmit="return confirm('Yakin ingin menghapus pesan ini?')" class="ml-auto">
+                    @csrf
+                    @method('DELETE')
+                    <button type="submit" class="rounded-xl bg-rose-500/10 px-4 py-2.5 text-rose-400 hover:bg-rose-500/20">
+                        Hapus Pesan
+                    </button>
+                </form>
+            </div>
+        </article>
+    </div>
+@endsection
+</file>
+
+<file path="resources/views/admin/galleries/create.blade.php">
+@extends('layouts.admin')
+
+@section('title', 'Tambah Galeri — Admin SetupSpace')
+@section('header', 'Tambah Galeri Baru')
+
+@section('content')
+    <div class="max-w-3xl rounded-2xl border border-slate-800 bg-slate-900/70 p-6 sm:p-8">
+        <form action="{{ route('admin.galleries.store') }}" method="POST" enctype="multipart/form-data" class="flex flex-col gap-5" novalidate>
+            @csrf
+
+            <div class="grid gap-5 sm:grid-cols-2">
+                <div>
+                    <label for="user_id" class="mb-1.5 block text-sm font-medium text-slate-300">Pemilik Setup</label>
+                    <select id="user_id" name="user_id"
+                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('user_id') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                        @foreach ($users as $user)
+                            <option value="{{ $user->id }}" @selected(old('user_id', auth()->id()) == $user->id)>
+                                {{ $user->name }} ({{ $user->npm }})
+                            </option>
+                        @endforeach
+                    </select>
+                    @error('user_id')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="category_id" class="mb-1.5 block text-sm font-medium text-slate-300">Kategori</label>
+                    <select id="category_id" name="category_id"
+                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('category_id') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                        <option value="">-- Pilih Kategori --</option>
+                        @foreach ($categories as $category)
+                            <option value="{{ $category->id }}" @selected(old('category_id') == $category->id)>{{ $category->name }}</option>
+                        @endforeach
+                    </select>
+                    @error('category_id')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+            </div>
+
+            <div>
+                <label for="title" class="mb-1.5 block text-sm font-medium text-slate-300">Judul Setup</label>
+                <input type="text" id="title" name="title" value="{{ old('title') }}"
+                       class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('title') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                @error('title')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div>
+                <label for="image" class="mb-1.5 block text-sm font-medium text-slate-300">Foto Setup</label>
+                <input type="file" id="image" name="image" accept=".jpg,.jpeg,.png,.webp"
+                       class="w-full rounded-xl border bg-slate-950/70 px-3 py-2 text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-amber-300 {{ $errors->has('image') ? 'border-rose-500' : 'border-slate-700' }}">
+                <p class="mt-1 text-xs text-slate-500">Format: JPG/JPEG/PNG/WEBP, maks. 2 MB.</p>
+                @error('image')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+                <img id="image-preview" src="#" alt="Preview" class="mt-3 hidden aspect-video max-h-56 w-auto rounded-xl border border-slate-700 object-cover">
+            </div>
+
+            <div>
+                <label for="specs" class="mb-1.5 block text-sm font-medium text-slate-300">Daftar Spesifikasi (Opsional)</label>
+                <textarea id="specs" name="specs" rows="4"
+                          placeholder="Monitor: LG 27&quot; 4K&#10;Keyboard: Keychron Q1 Pro"
+                          class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none focus:border-amber-500">{{ old('specs') }}</textarea>
+                @error('specs')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div>
+                <label for="description" class="mb-1.5 block text-sm font-medium text-slate-300">Deskripsi</label>
+                <textarea id="description" name="description" rows="4"
+                          class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('description') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">{{ old('description') }}</textarea>
+                @error('description')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div class="flex flex-wrap gap-3 pt-2">
+                <button type="submit" class="rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-400">
+                    Simpan Galeri
+                </button>
+                <a href="{{ route('admin.galleries.index') }}" class="rounded-xl border border-slate-700 px-5 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800">
+                    Batal
+                </a>
+            </div>
+        </form>
+    </div>
+@endsection
+
+@push('scripts')
+    <script>
+        document.getElementById('image')?.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            const preview = document.getElementById('image-preview');
+            if (!file) {
+                preview?.classList.add('hidden');
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                preview.src = evt.target.result;
+                preview.classList.remove('hidden');
+            };
+            reader.readAsDataURL(file);
+        });
+    </script>
+@endpush
+</file>
+
+<file path="resources/views/admin/galleries/edit.blade.php">
+@extends('layouts.admin')
+
+@section('title', 'Edit Galeri — Admin SetupSpace')
+@section('header', 'Edit Galeri')
+
+@section('content')
+    @php
+        $hasImage = $gallery->image && \Illuminate\Support\Facades\Storage::disk('public')->exists($gallery->image);
+    @endphp
+
+    <div class="max-w-3xl rounded-2xl border border-slate-800 bg-slate-900/70 p-6 sm:p-8">
+        <form action="{{ route('admin.galleries.update', $gallery) }}" method="POST" enctype="multipart/form-data" class="flex flex-col gap-5" novalidate>
+            @csrf
+            @method('PUT')
+
+            <div class="grid gap-5 sm:grid-cols-2">
+                <div>
+                    <label for="user_id" class="mb-1.5 block text-sm font-medium text-slate-300">Pemilik Setup</label>
+                    <select id="user_id" name="user_id"
+                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('user_id') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                        @foreach ($users as $user)
+                            <option value="{{ $user->id }}" @selected(old('user_id', $gallery->user_id) == $user->id)>
+                                {{ $user->name }} ({{ $user->npm }})
+                            </option>
+                        @endforeach
+                    </select>
+                    @error('user_id')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="category_id" class="mb-1.5 block text-sm font-medium text-slate-300">Kategori</label>
+                    <select id="category_id" name="category_id"
+                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('category_id') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                        @foreach ($categories as $category)
+                            <option value="{{ $category->id }}" @selected(old('category_id', $gallery->category_id) == $category->id)>{{ $category->name }}</option>
+                        @endforeach
+                    </select>
+                    @error('category_id')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+            </div>
+
+            <div>
+                <label for="title" class="mb-1.5 block text-sm font-medium text-slate-300">Judul Setup</label>
+                <input type="text" id="title" name="title" value="{{ old('title', $gallery->title) }}"
+                       class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('title') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                @error('title')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div>
+                <label for="image" class="mb-1.5 block text-sm font-medium text-slate-300">Ganti Foto Setup (Opsional)</label>
+                @if ($hasImage)
+                    <img id="image-preview" src="{{ asset('storage/'.$gallery->image) }}" alt="{{ $gallery->title }}"
+                         class="mb-3 aspect-video max-h-56 w-auto rounded-xl border border-slate-700 object-cover">
+                @else
+                    <img id="image-preview" src="#" alt="Preview"
+                         class="mb-3 hidden aspect-video max-h-56 w-auto rounded-xl border border-slate-700 object-cover">
+                @endif
+                <input type="file" id="image" name="image" accept=".jpg,.jpeg,.png,.webp"
+                       class="w-full rounded-xl border bg-slate-950/70 px-3 py-2 text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-amber-300 {{ $errors->has('image') ? 'border-rose-500' : 'border-slate-700' }}">
+                @error('image')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div>
+                <label for="specs" class="mb-1.5 block text-sm font-medium text-slate-300">Daftar Spesifikasi (Opsional)</label>
+                <textarea id="specs" name="specs" rows="4"
+                          class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none focus:border-amber-500">{{ old('specs', $gallery->specs) }}</textarea>
+                @error('specs')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div>
+                <label for="description" class="mb-1.5 block text-sm font-medium text-slate-300">Deskripsi</label>
+                <textarea id="description" name="description" rows="4"
+                          class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('description') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">{{ old('description', $gallery->description) }}</textarea>
+                @error('description')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div class="flex flex-wrap gap-3 pt-2">
+                <button type="submit" class="rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-400">
+                    Simpan Perubahan
+                </button>
+                <a href="{{ route('admin.galleries.index') }}" class="rounded-xl border border-slate-700 px-5 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800">
+                    Batal
+                </a>
+            </div>
+        </form>
+    </div>
+@endsection
+
+@push('scripts')
+    <script>
+        document.getElementById('image')?.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) {
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                const preview = document.getElementById('image-preview');
+                preview.src = evt.target.result;
+                preview.classList.remove('hidden');
+            };
+            reader.readAsDataURL(file);
+        });
+    </script>
+@endpush
+</file>
+
+<file path="resources/views/admin/galleries/index.blade.php">
+@extends('layouts.admin')
+
+@section('title', 'Kelola Galeri — Admin SetupSpace')
+@section('header', 'Kelola Galeri (Picture)')
+
+@section('header_actions')
+    <a href="{{ route('admin.galleries.create') }}"
+       class="rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400">
+        + Tambah Galeri
+    </a>
+@endsection
+
+@section('content')
+    <form action="{{ route('admin.galleries.index') }}" method="GET" class="mb-6 flex flex-wrap gap-3">
+        <input type="search" name="q" value="{{ $search }}"
+               placeholder="Cari judul atau nama pemilik..."
+               class="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-amber-500 sm:w-72">
+        <select name="category_id"
+                class="rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500">
+            <option value="">Semua Kategori</option>
+            @foreach ($categories as $category)
+                <option value="{{ $category->id }}" @selected($categoryId === $category->id)>{{ $category->name }}</option>
+            @endforeach
+        </select>
+        <button type="submit" class="rounded-xl bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700">
+            Filter
+        </button>
+        @if ($search !== '' || $categoryId > 0)
+            <a href="{{ route('admin.galleries.index') }}" class="rounded-xl px-3 py-2 text-sm text-amber-400 hover:underline">Reset</a>
+        @endif
+    </form>
+
+    <div class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70">
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead class="border-b border-slate-800 bg-slate-900 text-xs font-semibold tracking-wider text-slate-400 uppercase">
+                    <tr>
+                        <th class="px-5 py-3.5">Setup</th>
+                        <th class="px-5 py-3.5">Kategori</th>
+                        <th class="px-5 py-3.5">Pemilik</th>
+                        <th class="px-5 py-3.5">Tanggal</th>
+                        <th class="px-5 py-3.5 text-right">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/80">
+                    @forelse ($galleries as $gallery)
+                        @php
+                            $hasImage = $gallery->image && \Illuminate\Support\Facades\Storage::disk('public')->exists($gallery->image);
+                        @endphp
+                        <tr class="transition hover:bg-slate-800/40">
+                            <td class="px-5 py-3.5">
+                                <div class="flex items-center gap-3">
+                                    @if ($hasImage)
+                                        <img src="{{ asset('storage/'.$gallery->image) }}" alt="{{ $gallery->title }}"
+                                             class="aspect-video w-16 shrink-0 rounded-lg border border-slate-700 object-cover">
+                                    @else
+                                        <div class="flex aspect-video w-16 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-[10px] text-slate-500">
+                                            No Img
+                                        </div>
+                                    @endif
+                                    <span class="max-w-xs truncate font-medium text-white">{{ $gallery->title }}</span>
+                                </div>
+                            </td>
+                            <td class="whitespace-nowrap px-5 py-3.5">
+                                <span class="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-xs font-medium text-sky-300">
+                                    {{ $gallery->category->name }}
+                                </span>
+                            </td>
+                            <td class="whitespace-nowrap px-5 py-3.5 text-xs text-slate-300">
+                                <div>{{ $gallery->user->name }}</div>
+                                <div class="text-slate-500">{{ $gallery->user->npm }}</div>
+                            </td>
+                            <td class="whitespace-nowrap px-5 py-3.5 text-xs text-slate-500">{{ $gallery->created_at->format('d M Y') }}</td>
+                            <td class="whitespace-nowrap px-5 py-3.5 text-right">
+                                <div class="inline-flex items-center gap-2 text-xs font-medium">
+                                    <a href="{{ route('gallery.show', $gallery) }}"
+                                       class="rounded-lg border border-slate-700 px-2.5 py-1 text-slate-300 hover:border-slate-500 hover:text-white">
+                                        Lihat
+                                    </a>
+                                    <a href="{{ route('admin.galleries.edit', $gallery) }}"
+                                       class="rounded-lg bg-amber-500/15 px-2.5 py-1 text-amber-300 hover:bg-amber-500/25">
+                                        Edit
+                                    </a>
+                                    <form action="{{ route('admin.galleries.destroy', $gallery) }}" method="POST"
+                                          onsubmit="return confirm('Yakin ingin menghapus galeri ini?')">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="rounded-lg bg-rose-500/10 px-2.5 py-1 text-rose-400 hover:bg-rose-500/20">
+                                            Hapus
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="5" class="px-5 py-12 text-center text-slate-500">Belum ada data galeri.</td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="mt-6">
+        {{ $galleries->links() }}
+    </div>
+@endsection
+</file>
+
+<file path="resources/views/admin/site-profile/edit.blade.php">
+@extends('layouts.admin')
+
+@section('title', 'Profil Website — Admin SetupSpace')
+@section('header', 'Pengaturan Profil Website')
+
+@section('content')
+    @php
+        $hasLogo = $siteProfile?->logo && \Illuminate\Support\Facades\Storage::disk('public')->exists($siteProfile->logo);
+    @endphp
+
+    <div class="max-w-3xl rounded-2xl border border-slate-800 bg-slate-900/70 p-6 sm:p-8">
+        <p class="mb-6 text-xs text-slate-400">
+            Data di halaman ini langsung ditampilkan pada halaman <strong>Home</strong>, <strong>Profil Platform</strong>, <strong>Contact Us</strong>, dan <strong>Footer</strong> di sisi publik.
+        </p>
+
+        <form action="{{ route('admin.site-profile.update') }}" method="POST" enctype="multipart/form-data" class="flex flex-col gap-5" novalidate>
+            @csrf
+            @method('PUT')
+
+            <div class="grid gap-5 sm:grid-cols-2">
+                <div>
+                    <label for="site_name" class="mb-1.5 block text-sm font-medium text-slate-300">Nama Website</label>
+                    <input type="text" id="site_name" name="site_name" value="{{ old('site_name', $siteProfile?->site_name) }}"
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('site_name') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                    @error('site_name')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="email" class="mb-1.5 block text-sm font-medium text-slate-300">Email Resmi (Opsional)</label>
+                    <input type="email" id="email" name="email" value="{{ old('email', $siteProfile?->email) }}"
+                           placeholder="hello@setupspace.local"
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('email') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                    @error('email')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+            </div>
+
+            <div>
+                <label for="tagline" class="mb-1.5 block text-sm font-medium text-slate-300">Tagline</label>
+                <input type="text" id="tagline" name="tagline" value="{{ old('tagline', $siteProfile?->tagline) }}"
+                       class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none focus:border-amber-500">
+                @error('tagline')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div>
+                <label for="about_text" class="mb-1.5 block text-sm font-medium text-slate-300">Tentang Platform</label>
+                <textarea id="about_text" name="about_text" rows="5"
+                          class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm leading-relaxed text-white outline-none {{ $errors->has('about_text') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">{{ old('about_text', $siteProfile?->about_text) }}</textarea>
+                @error('about_text')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div class="grid gap-5 sm:grid-cols-2">
+                <div>
+                    <label for="phone" class="mb-1.5 block text-sm font-medium text-slate-300">Telepon (Opsional)</label>
+                    <input type="text" id="phone" name="phone" value="{{ old('phone', $siteProfile?->phone) }}"
+                           maxlength="14" inputmode="numeric" placeholder="xxxx-xxxx-xxxx"
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('phone') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                    <p class="mt-1 text-[11px] text-slate-500">Format 12 digit (xxxx-xxxx-xxxx).</p>
+                    @error('phone')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="logo" class="mb-1.5 block text-sm font-medium text-slate-300">Logo Website (Opsional)</label>
+                    <div class="flex items-center gap-3">
+                        @if ($hasLogo)
+                            <img id="logo-preview" src="{{ asset('storage/'.$siteProfile->logo) }}" alt="Logo"
+                                 class="size-12 shrink-0 rounded-xl border border-slate-700 object-cover">
+                        @else
+                            <img id="logo-preview" src="#" alt="Preview Logo"
+                                 class="hidden size-12 shrink-0 rounded-xl border border-slate-700 object-cover">
+                        @endif
+                        <input type="file" id="logo" name="logo" accept=".jpg,.jpeg,.png,.webp"
+                               class="w-full rounded-xl border bg-slate-950/70 px-3 py-2 text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-amber-300 {{ $errors->has('logo') ? 'border-rose-500' : 'border-slate-700' }}">
+                    </div>
+                    @error('logo')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+            </div>
+
+            <div>
+                <label for="address" class="mb-1.5 block text-sm font-medium text-slate-300">Alamat (Opsional)</label>
+                <textarea id="address" name="address" rows="2"
+                          class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none focus:border-amber-500">{{ old('address', $siteProfile?->address) }}</textarea>
+                @error('address')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div class="pt-2">
+                <button type="submit" class="rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-400">
+                    Simpan Pengaturan
+                </button>
+            </div>
+        </form>
+    </div>
+@endsection
+
+@push('scripts')
+    <script>
+        document.getElementById('phone')?.addEventListener('input', (e) => {
+            const digits = e.target.value.replace(/\D/g, '').slice(0, 12);
+            e.target.value = digits.match(/.{1,4}/g)?.join('-') ?? '';
+        });
+
+        document.getElementById('logo')?.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) {
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                const preview = document.getElementById('logo-preview');
+                preview.src = evt.target.result;
+                preview.classList.remove('hidden');
+            };
+            reader.readAsDataURL(file);
+        });
+    </script>
+@endpush
+</file>
+
+<file path="resources/views/admin/users/create.blade.php">
+@extends('layouts.admin')
+
+@section('title', 'Tambah User — Admin SetupSpace')
+@section('header', 'Tambah User Baru')
+
+@section('content')
+    <div class="max-w-3xl rounded-2xl border border-slate-800 bg-slate-900/70 p-6 sm:p-8">
+        <form action="{{ route('admin.users.store') }}" method="POST" enctype="multipart/form-data" class="flex flex-col gap-5" novalidate>
+            @csrf
+
+            <div class="grid gap-5 sm:grid-cols-2">
+                <div>
+                    <label for="name" class="mb-1.5 block text-sm font-medium text-slate-300">Nama Lengkap</label>
+                    <input type="text" id="name" name="name" value="{{ old('name') }}"
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('name') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                    @error('name')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="npm" class="mb-1.5 block text-sm font-medium text-slate-300">NPM / Member ID</label>
+                    <input type="text" id="npm" name="npm" value="{{ old('npm') }}"
+                           placeholder="Contoh: DEV-2026-010"
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('npm') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                    @error('npm')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="phone" class="mb-1.5 block text-sm font-medium text-slate-300">Telepon</label>
+                    <input type="text" id="phone" name="phone" value="{{ old('phone') }}"
+                           maxlength="14" inputmode="numeric" placeholder="xxxx-xxxx-xxxx"
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('phone') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                    <p class="mt-1 text-[11px] text-slate-500">Format 12 digit (xxxx-xxxx-xxxx).</p>
+                    @error('phone')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="email" class="mb-1.5 block text-sm font-medium text-slate-300">Email</label>
+                    <input type="email" id="email" name="email" value="{{ old('email') }}"
+                           placeholder="xxx@xxx.xxx"
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('email') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                    @error('email')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="role" class="mb-1.5 block text-sm font-medium text-slate-300">Role</label>
+                    <select id="role" name="role"
+                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('role') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                        <option value="user" @selected(old('role', 'user') === 'user')>User (Member)</option>
+                        <option value="admin" @selected(old('role') === 'admin')>Admin</option>
+                    </select>
+                    @error('role')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="photo" class="mb-1.5 block text-sm font-medium text-slate-300">Foto Profil (Opsional)</label>
+                    <input type="file" id="photo" name="photo" accept=".jpg,.jpeg,.png,.webp"
+                           class="w-full rounded-xl border bg-slate-950/70 px-3 py-2 text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-amber-300 {{ $errors->has('photo') ? 'border-rose-500' : 'border-slate-700' }}">
+                    @error('photo')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                    <img id="photo-preview" src="#" alt="Preview" class="mt-2 hidden size-14 rounded-full border border-slate-700 object-cover">
+                </div>
+
+                <div>
+                    <label for="password" class="mb-1.5 block text-sm font-medium text-slate-300">Password</label>
+                    <input type="password" id="password" name="password"
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('password') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                    @error('password')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="password_confirmation" class="mb-1.5 block text-sm font-medium text-slate-300">Konfirmasi Password</label>
+                    <input type="password" id="password_confirmation" name="password_confirmation"
+                           class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none focus:border-amber-500">
+                </div>
+            </div>
+
+            <div>
+                <label for="address" class="mb-1.5 block text-sm font-medium text-slate-300">Alamat</label>
+                <textarea id="address" name="address" rows="3"
+                          class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('address') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">{{ old('address') }}</textarea>
+                @error('address')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div class="flex flex-wrap gap-3 pt-2">
+                <button type="submit" class="rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-400">
+                    Simpan User
+                </button>
+                <a href="{{ route('admin.users.index') }}" class="rounded-xl border border-slate-700 px-5 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800">
+                    Batal
+                </a>
+            </div>
+        </form>
+    </div>
+@endsection
+
+@push('scripts')
+    <script>
+        document.getElementById('phone')?.addEventListener('input', (e) => {
+            const digits = e.target.value.replace(/\D/g, '').slice(0, 12);
+            e.target.value = digits.match(/.{1,4}/g)?.join('-') ?? '';
+        });
+
+        document.getElementById('photo')?.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            const preview = document.getElementById('photo-preview');
+            if (!file) {
+                preview?.classList.add('hidden');
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                preview.src = evt.target.result;
+                preview.classList.remove('hidden');
+            };
+            reader.readAsDataURL(file);
+        });
+    </script>
+@endpush
+</file>
+
+<file path="resources/views/admin/users/edit.blade.php">
+@extends('layouts.admin')
+
+@section('title', 'Edit User — Admin SetupSpace')
+@section('header', 'Edit User: ' . $user->name)
+
+@section('content')
+    @php
+        $hasAvatar = $user->photo && \Illuminate\Support\Facades\Storage::disk('public')->exists($user->photo);
+    @endphp
+
+    <div class="max-w-3xl rounded-2xl border border-slate-800 bg-slate-900/70 p-6 sm:p-8">
+        <form action="{{ route('admin.users.update', $user) }}" method="POST" enctype="multipart/form-data" class="flex flex-col gap-5" novalidate>
+            @csrf
+            @method('PUT')
+
+            <div class="grid gap-5 sm:grid-cols-2">
+                <div>
+                    <label for="name" class="mb-1.5 block text-sm font-medium text-slate-300">Nama Lengkap</label>
+                    <input type="text" id="name" name="name" value="{{ old('name', $user->name) }}"
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('name') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                    @error('name')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="npm" class="mb-1.5 block text-sm font-medium text-slate-300">NPM / Member ID</label>
+                    <input type="text" id="npm" name="npm" value="{{ old('npm', $user->npm) }}"
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('npm') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                    @error('npm')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="phone" class="mb-1.5 block text-sm font-medium text-slate-300">Telepon</label>
+                    <input type="text" id="phone" name="phone" value="{{ old('phone', $user->phone) }}"
+                           maxlength="14" inputmode="numeric" placeholder="xxxx-xxxx-xxxx"
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('phone') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                    <p class="mt-1 text-[11px] text-slate-500">Format 12 digit (xxxx-xxxx-xxxx).</p>
+                    @error('phone')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="email" class="mb-1.5 block text-sm font-medium text-slate-300">Email</label>
+                    <input type="email" id="email" name="email" value="{{ old('email', $user->email) }}"
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('email') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                    @error('email')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="role" class="mb-1.5 block text-sm font-medium text-slate-300">Role</label>
+                    <select id="role" name="role"
+                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('role') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                        <option value="user" @selected(old('role', $user->role) === 'user')>User (Member)</option>
+                        <option value="admin" @selected(old('role', $user->role) === 'admin')>Admin</option>
+                    </select>
+                    @if ($user->id === auth()->id())
+                        <p class="mt-1 text-[11px] text-amber-400/90">Role akun sendiri tidak bisa diturunkan ke User.</p>
+                    @endif
+                    @error('role')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="photo" class="mb-1.5 block text-sm font-medium text-slate-300">Ganti Foto (Opsional)</label>
+                    <div class="flex items-center gap-3">
+                        @if ($hasAvatar)
+                            <img id="photo-preview" src="{{ asset('storage/'.$user->photo) }}" alt="{{ $user->name }}"
+                                 class="size-12 shrink-0 rounded-full border border-slate-700 object-cover">
+                        @else
+                            <img id="photo-preview" src="#" alt="Preview"
+                                 class="hidden size-12 shrink-0 rounded-full border border-slate-700 object-cover">
+                        @endif
+                        <input type="file" id="photo" name="photo" accept=".jpg,.jpeg,.png,.webp"
+                               class="w-full rounded-xl border bg-slate-950/70 px-3 py-2 text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-amber-300 {{ $errors->has('photo') ? 'border-rose-500' : 'border-slate-700' }}">
+                    </div>
+                    @error('photo')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="password" class="mb-1.5 block text-sm font-medium text-slate-300">Password Baru (Opsional)</label>
+                    <input type="password" id="password" name="password"
+                           placeholder="Kosongkan jika tidak diubah"
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('password') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                    @error('password')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="password_confirmation" class="mb-1.5 block text-sm font-medium text-slate-300">Konfirmasi Password Baru</label>
+                    <input type="password" id="password_confirmation" name="password_confirmation"
+                           class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none focus:border-amber-500">
+                </div>
+            </div>
+
+            <div>
+                <label for="address" class="mb-1.5 block text-sm font-medium text-slate-300">Alamat</label>
+                <textarea id="address" name="address" rows="3"
+                          class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('address') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">{{ old('address', $user->address) }}</textarea>
+                @error('address')
+                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div class="flex flex-wrap gap-3 pt-2">
+                <button type="submit" class="rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-400">
+                    Simpan Perubahan
+                </button>
+                <a href="{{ route('admin.users.index') }}" class="rounded-xl border border-slate-700 px-5 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800">
+                    Batal
+                </a>
+            </div>
+        </form>
+    </div>
+@endsection
+
+@push('scripts')
+    <script>
+        document.getElementById('phone')?.addEventListener('input', (e) => {
+            const digits = e.target.value.replace(/\D/g, '').slice(0, 12);
+            e.target.value = digits.match(/.{1,4}/g)?.join('-') ?? '';
+        });
+
+        document.getElementById('photo')?.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) {
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                const preview = document.getElementById('photo-preview');
+                preview.src = evt.target.result;
+                preview.classList.remove('hidden');
+            };
+            reader.readAsDataURL(file);
+        });
+    </script>
+@endpush
+</file>
+
+<file path="resources/views/admin/users/index.blade.php">
+@extends('layouts.admin')
+
+@section('title', 'Kelola User — Admin SetupSpace')
+@section('header', 'Kelola User')
+
+@section('header_actions')
+    <a href="{{ route('admin.users.create') }}"
+       class="rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400">
+        + Tambah User
+    </a>
+@endsection
+
+@section('content')
+    <form action="{{ route('admin.users.index') }}" method="GET" class="mb-6 flex flex-wrap gap-3">
+        <input type="search" name="q" value="{{ $search }}"
+               placeholder="Cari nama, NPM, atau email..."
+               class="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-amber-500 sm:w-72">
+        <select name="role"
+                class="rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500">
+            <option value="">Semua Role</option>
+            <option value="admin" @selected($role === 'admin')>Admin</option>
+            <option value="user" @selected($role === 'user')>User (Member)</option>
+        </select>
+        <button type="submit"
+                class="rounded-xl bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-slate-700">
+            Filter
+        </button>
+        @if ($search !== '' || $role !== '')
+            <a href="{{ route('admin.users.index') }}"
+               class="rounded-xl px-3 py-2 text-sm text-amber-400 hover:underline">
+                Reset
+            </a>
+        @endif
+    </form>
+
+    <div class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70">
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead class="border-b border-slate-800 bg-slate-900 text-xs font-semibold tracking-wider text-slate-400 uppercase">
+                    <tr>
+                        <th class="px-5 py-3.5">User</th>
+                        <th class="px-5 py-3.5">Kontak</th>
+                        <th class="px-5 py-3.5">Role</th>
+                        <th class="px-5 py-3.5">Karya</th>
+                        <th class="px-5 py-3.5 text-right">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/80">
+                    @forelse ($users as $user)
+                        @php
+                            $hasAvatar = $user->photo && \Illuminate\Support\Facades\Storage::disk('public')->exists($user->photo);
+                        @endphp
+                        <tr class="transition hover:bg-slate-800/40">
+                            <td class="px-5 py-3.5">
+                                <div class="flex items-center gap-3">
+                                    @if ($hasAvatar)
+                                        <img src="{{ asset('storage/'.$user->photo) }}" alt="{{ $user->name }}"
+                                             class="size-9 shrink-0 rounded-full border border-slate-700 object-cover">
+                                    @else
+                                        <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-xs font-bold text-amber-300">
+                                            {{ strtoupper(substr($user->name, 0, 1)) }}
+                                        </span>
+                                    @endif
+                                    <div class="min-w-0">
+                                        <div class="truncate font-medium text-white">{{ $user->name }}</div>
+                                        <div class="text-xs text-slate-500">{{ $user->npm }}</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="px-5 py-3.5 text-xs">
+                                <div class="text-slate-200">{{ $user->email }}</div>
+                                <div class="text-slate-500">{{ $user->phone }}</div>
+                            </td>
+                            <td class="whitespace-nowrap px-5 py-3.5">
+                                <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase {{ $user->isAdmin() ? 'bg-amber-500/15 text-amber-300' : 'bg-sky-500/15 text-sky-300' }}">
+                                    {{ $user->role }}
+                                </span>
+                            </td>
+                            <td class="whitespace-nowrap px-5 py-3.5 text-xs text-slate-300">
+                                {{ $user->galleries_count }} Setup &middot; {{ $user->articles_count }} Artikel
+                            </td>
+                            <td class="whitespace-nowrap px-5 py-3.5 text-right">
+                                <div class="inline-flex items-center gap-2 text-xs font-medium">
+                                    <a href="{{ route('admin.users.edit', $user) }}"
+                                       class="rounded-lg bg-amber-500/15 px-2.5 py-1 text-amber-300 hover:bg-amber-500/25">
+                                        Edit
+                                    </a>
+                                    @if ($user->id !== auth()->id())
+                                        <form action="{{ route('admin.users.destroy', $user) }}" method="POST"
+                                              onsubmit="return confirm('Hapus user ini beserta seluruh galeri dan artikel miliknya?')">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit"
+                                                    class="rounded-lg bg-rose-500/10 px-2.5 py-1 text-rose-400 hover:bg-rose-500/20">
+                                                Hapus
+                                            </button>
+                                        </form>
+                                    @else
+                                        <span class="rounded-lg bg-slate-800 px-2.5 py-1 text-slate-500">Anda</span>
+                                    @endif
+                                </div>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="5" class="px-5 py-12 text-center text-slate-500">Tidak ada user yang ditemukan.</td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="mt-6">
+        {{ $users->links() }}
+    </div>
+@endsection
+</file>
+
+<file path="resources/views/admin/dashboard.blade.php">
+@extends('layouts.admin')
+
+@section('title', 'Dashboard & Laporan — Admin SetupSpace')
+@section('header', 'Dashboard & Laporan Website')
+
+@section('header_actions')
+    <button type="button" onclick="window.print()"
+            class="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-amber-500/60 hover:text-amber-300">
+        Cetak Laporan
+    </button>
+@endsection
+
+@section('content')
+    <div class="flex flex-col gap-6">
+        {{-- Judul Khusus Print --}}
+        <div class="hidden border-b border-slate-300 pb-3 print:block">
+            <h1 class="text-xl font-bold text-slate-900">Laporan Website SetupSpace</h1>
+            <p class="text-xs text-slate-600">Dicetak pada {{ now()->format('d M Y, H:i') }}</p>
+        </div>
+
+        {{-- Kartu Statistik Laporan --}}
+        <section class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 print:border-slate-300 print:bg-white">
+                <div class="text-xs font-medium text-slate-400 print:text-slate-600">Total User ({{ $stats['total_members'] }} Member)</div>
+                <div class="mt-2 text-3xl font-bold text-white print:text-slate-900">{{ number_format($stats['total_users']) }}</div>
+            </div>
+            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 print:border-slate-300 print:bg-white">
+                <div class="text-xs font-medium text-slate-400 print:text-slate-600">Total Galeri Setup</div>
+                <div class="mt-2 text-3xl font-bold text-sky-400 print:text-slate-900">{{ number_format($stats['total_galleries']) }}</div>
+            </div>
+            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 print:border-slate-300 print:bg-white">
+                <div class="text-xs font-medium text-slate-400 print:text-slate-600">Artikel ({{ $stats['published_articles'] }} Terbit / {{ $stats['draft_articles'] }} Draft)</div>
+                <div class="mt-2 text-3xl font-bold text-cyan-400 print:text-slate-900">{{ number_format($stats['total_articles']) }}</div>
+            </div>
+            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 print:border-slate-300 print:bg-white">
+                <div class="text-xs font-medium text-slate-400 print:text-slate-600">Total Pembaca / {{ $stats['unread_contacts'] }} Pesan Baru</div>
+                <div class="mt-2 text-3xl font-bold text-amber-400 print:text-slate-900">{{ number_format($stats['total_views']) }}</div>
+            </div>
+        </section>
+
+        {{-- Grafik --}}
+        <section class="grid gap-6 lg:grid-cols-3">
+            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 lg:col-span-2 print:border-slate-300 print:bg-white">
+                <h2 class="text-sm font-semibold text-white print:text-slate-900">Konten Baru 6 Bulan Terakhir</h2>
+                <p class="mt-0.5 text-xs text-slate-500">Perbandingan unggahan Galeri &amp; Artikel per bulan.</p>
+                <div class="relative mt-4 h-72">
+                    <canvas id="monthlyChart"></canvas>
+                </div>
+            </div>
+
+            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 print:border-slate-300 print:bg-white">
+                <h2 class="text-sm font-semibold text-white print:text-slate-900">Distribusi per Kategori</h2>
+                <p class="mt-0.5 text-xs text-slate-500">Gabungan jumlah Galeri &amp; Artikel.</p>
+                <div class="relative mt-4 h-72">
+                    <canvas id="categoryChart"></canvas>
+                </div>
+            </div>
+        </section>
+
+        {{-- Tabel Artikel Populer & User Terbaru --}}
+        <section class="grid gap-6 xl:grid-cols-2">
+            <div class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70 print:border-slate-300 print:bg-white">
+                <div class="flex items-center justify-between border-b border-slate-800 px-5 py-4 print:border-slate-300">
+                    <h2 class="text-sm font-semibold text-white print:text-slate-900">5 Artikel Terpopuler</h2>
+                    <a href="{{ route('admin.articles.index') }}" class="text-xs font-medium text-amber-400 hover:underline print:hidden">Lihat semua &rarr;</a>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-900 text-slate-400 uppercase print:bg-slate-100 print:text-slate-700">
+                            <tr>
+                                <th class="px-5 py-3">Judul</th>
+                                <th class="px-5 py-3">Penulis</th>
+                                <th class="px-5 py-3 text-right">Dibaca</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-800/80 print:divide-slate-200">
+                            @forelse ($topArticles as $article)
+                                <tr>
+                                    <td class="max-w-[220px] truncate px-5 py-3 font-medium text-slate-100 print:text-slate-900">{{ $article->title }}</td>
+                                    <td class="whitespace-nowrap px-5 py-3 text-slate-400 print:text-slate-700">{{ $article->user->name }}</td>
+                                    <td class="whitespace-nowrap px-5 py-3 text-right font-semibold text-cyan-400 print:text-slate-900">{{ number_format($article->views) }}</td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="3" class="px-5 py-6 text-center text-slate-500">Belum ada artikel.</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70 print:border-slate-300 print:bg-white">
+                <div class="flex items-center justify-between border-b border-slate-800 px-5 py-4 print:border-slate-300">
+                    <h2 class="text-sm font-semibold text-white print:text-slate-900">5 User Terbaru</h2>
+                    <a href="{{ route('admin.users.index') }}" class="text-xs font-medium text-amber-400 hover:underline print:hidden">Kelola user &rarr;</a>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-900 text-slate-400 uppercase print:bg-slate-100 print:text-slate-700">
+                            <tr>
+                                <th class="px-5 py-3">Nama / NPM</th>
+                                <th class="px-5 py-3">Role</th>
+                                <th class="px-5 py-3 text-right">Karya</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-800/80 print:divide-slate-200">
+                            @forelse ($recentUsers as $user)
+                                <tr>
+                                    <td class="px-5 py-3">
+                                        <div class="font-medium text-slate-100 print:text-slate-900">{{ $user->name }}</div>
+                                        <div class="text-[11px] text-slate-500">{{ $user->npm }}</div>
+                                    </td>
+                                    <td class="whitespace-nowrap px-5 py-3">
+                                        <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase {{ $user->isAdmin() ? 'bg-amber-500/15 text-amber-300' : 'bg-sky-500/15 text-sky-300' }}">
+                                            {{ $user->role }}
+                                        </span>
+                                    </td>
+                                    <td class="whitespace-nowrap px-5 py-3 text-right text-slate-300 print:text-slate-700">
+                                        {{ $user->galleries_count }} Setup / {{ $user->articles_count }} Artikel
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="3" class="px-5 py-6 text-center text-slate-500">Belum ada user.</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        {{-- Pesan Contact Terbaru --}}
+        <section class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70 print:hidden">
+            <div class="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+                <h2 class="text-sm font-semibold text-white">Pesan Contact Us Terbaru</h2>
+                <a href="{{ route('admin.contacts.index') }}" class="text-xs font-medium text-amber-400 hover:underline">Buka kotak masuk &rarr;</a>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-slate-900 text-slate-400 uppercase">
+                        <tr>
+                            <th class="px-5 py-3">Pengirim</th>
+                            <th class="px-5 py-3">Subjek</th>
+                            <th class="px-5 py-3">Status</th>
+                            <th class="px-5 py-3 text-right">Tanggal</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-800/80">
+                        @forelse ($recentContacts as $contact)
+                            <tr class="hover:bg-slate-800/40">
+                                <td class="px-5 py-3 font-medium text-slate-100">{{ $contact->name }}</td>
+                                <td class="max-w-sm truncate px-5 py-3">
+                                    <a href="{{ route('admin.contacts.show', $contact) }}" class="text-slate-300 hover:text-amber-300">
+                                        {{ $contact->subject }}
+                                    </a>
+                                </td>
+                                <td class="whitespace-nowrap px-5 py-3">
+                                    <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold {{ $contact->is_read ? 'bg-slate-700/60 text-slate-300' : 'bg-rose-500/15 text-rose-300' }}">
+                                        {{ $contact->is_read ? 'Sudah Dibaca' : 'Baru' }}
+                                    </span>
+                                </td>
+                                <td class="whitespace-nowrap px-5 py-3 text-right text-slate-500">{{ $contact->created_at->format('d M Y') }}</td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="4" class="px-5 py-6 text-center text-slate-500">Belum ada pesan masuk.</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+@endsection
+
+@push('scripts')
+    {{-- Tips demo offline: unduh file ini ke public/js/chart.umd.min.js lalu ganti src ke asset('js/chart.umd.min.js') --}}
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <script>
+        const monthlyData = {{ Illuminate\Support\Js::from($monthlyChart) }};
+        const categoryData = {{ Illuminate\Support\Js::from($categoryChart) }};
+
+        new Chart(document.getElementById('monthlyChart'), {
+            type: 'bar',
+            data: {
+                labels: monthlyData.labels,
+                datasets: [
+                    {
+                        label: 'Galeri Setup',
+                        data: monthlyData.galleries,
+                        backgroundColor: 'rgba(56, 189, 248, 0.8)',
+                        borderRadius: 6,
+                    },
+                    {
+                        label: 'Artikel',
+                        data: monthlyData.articles,
+                        backgroundColor: 'rgba(245, 158, 11, 0.8)',
+                        borderRadius: 6,
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        ticks: { stepSize: 1, color: '#94a3b8' },
+                        grid: { color: 'rgba(148, 163, 184, 0.12)' }
+                    },
+                    x: {
+                        ticks: { color: '#94a3b8' },
+                        grid: { display: false }
+                    }
+                },
+                plugins: {
+                    legend: { labels: { color: '#cbd5e1' } }
+                }
+            }
+        });
+
+        new Chart(document.getElementById('categoryChart'), {
+            type: 'doughnut',
+            data: {
+                labels: categoryData.labels,
+                datasets: [{
+                    data: categoryData.totals,
+                    backgroundColor: [
+                        'rgba(56, 189, 248, 0.85)',
+                        'rgba(34, 211, 238, 0.85)',
+                        'rgba(245, 158, 11, 0.85)',
+                        'rgba(16, 185, 129, 0.85)',
+                        'rgba(168, 85, 247, 0.85)',
+                        'rgba(244, 63, 94, 0.85)',
+                    ],
+                    borderWidth: 0,
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'bottom', labels: { color: '#cbd5e1', padding: 14 } }
+                }
+            }
+        });
+    </script>
+@endpush
+</file>
+
+<file path="resources/views/auth/login.blade.php">
+@extends('layouts.public')
+
+@section('title', 'Login — ' . ($site?->site_name ?? 'SetupSpace'))
+
+@section('content')
+    <section class="mx-auto flex max-w-md flex-col px-4 py-16 sm:px-6">
+        <div class="rounded-3xl border border-slate-800 bg-slate-900/75 p-7 shadow-2xl shadow-slate-950/60 sm:p-9">
+            <div class="mb-6">
+                <span class="inline-block rounded-full bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-300">
+                    Area Member &amp; Admin
+                </span>
+                <h1 class="mt-3 text-2xl font-bold tracking-tight text-white">Masuk ke {{ $site?->site_name ?? 'SetupSpace' }}</h1>
+                <p class="mt-1 text-sm text-slate-400">Masuk untuk membagikan Desk Setup dan artikelmu.</p>
+            </div>
+
+            @if (session('success'))
+                <div class="mb-5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-300">
+                    {{ session('success') }}
+                </div>
+            @endif
+            @if (session('error'))
+                <div class="mb-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-sm text-rose-300">
+                    {{ session('error') }}
+                </div>
+            @endif
+
+            <form action="{{ route('login.post') }}" method="POST" class="flex flex-col gap-4" novalidate>
+                @csrf
+
+                <div>
+                    <label for="email" class="mb-1.5 block text-sm font-medium text-slate-300">Email</label>
+                    <input type="email" id="email" name="email" value="{{ old('email') }}"
+                           placeholder="nama@domain.com" autofocus
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition {{ $errors->has('email') ? 'border-rose-500' : 'border-slate-700 focus:border-sky-500' }}">
+                    @error('email')
+                        <p class="mt-1.5 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="password" class="mb-1.5 block text-sm font-medium text-slate-300">Password</label>
+                    <input type="password" id="password" name="password"
+                           placeholder="Minimal 8 karakter"
+                           class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition {{ $errors->has('password') ? 'border-rose-500' : 'border-slate-700 focus:border-sky-500' }}">
+                    @error('password')
+                        <p class="mt-1.5 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <label class="flex items-center gap-2.5 text-sm text-slate-400 select-none">
+                    <input type="checkbox" name="remember"
+                           class="size-4 rounded border-slate-700 bg-slate-950 text-sky-500 focus:ring-sky-500/40">
+                    <span>Ingat saya</span>
+                </label>
+
+                <button type="submit"
+                        class="mt-2 w-full rounded-xl bg-sky-500 px-5 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-sky-500/20 transition hover:bg-sky-400">
+                    Login
+                </button>
+            </form>
+
+            <p class="mt-6 text-center text-sm text-slate-400">
+                Belum punya akun?
+                <a href="{{ route('register') }}" class="font-medium text-sky-400 hover:text-sky-300 hover:underline">Daftar sekarang</a>
+            </p>
+        </div>
+    </section>
+@endsection
+</file>
+
+<file path="resources/views/auth/register.blade.php">
+@extends('layouts.public')
+
+@section('title', 'Register — ' . ($site?->site_name ?? 'SetupSpace'))
+
+@section('content')
+    <section class="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+        <div class="rounded-3xl border border-slate-800 bg-slate-900/75 p-7 shadow-2xl shadow-slate-950/60 sm:p-10">
+            <div class="mb-7">
+                <span class="inline-block rounded-full bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-300">
+                    Registrasi Member
+                </span>
+                <h1 class="mt-3 text-2xl font-bold tracking-tight text-white sm:text-3xl">Buat Akun {{ $site?->site_name ?? 'SetupSpace' }}</h1>
+                <p class="mt-1 text-sm text-slate-400">Lengkapi seluruh data berikut untuk bergabung ke komunitas.</p>
+            </div>
+
+            <form action="{{ route('register.post') }}" method="POST" enctype="multipart/form-data" class="flex flex-col gap-5" novalidate>
+                @csrf
+
+                <div class="grid gap-5 sm:grid-cols-2">
+                    <div>
+                        <label for="name" class="mb-1.5 block text-sm font-medium text-slate-300">Nama Lengkap</label>
+                        <input type="text" id="name" name="name" value="{{ old('name') }}"
+                               placeholder="Contoh: Raka Pratama"
+                               class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition {{ $errors->has('name') ? 'border-rose-500' : 'border-slate-700 focus:border-sky-500' }}">
+                        @error('name')
+                            <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div>
+                        <label for="npm" class="mb-1.5 block text-sm font-medium text-slate-300">NPM / Member ID</label>
+                        <input type="text" id="npm" name="npm" value="{{ old('npm') }}"
+                               placeholder="Contoh: DEV-2026-010"
+                               class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition {{ $errors->has('npm') ? 'border-rose-500' : 'border-slate-700 focus:border-sky-500' }}">
+                        @error('npm')
+                            <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                        @enderror
+                    </div>
+                </div>
+
+                <div>
+                    <label for="address" class="mb-1.5 block text-sm font-medium text-slate-300">Alamat</label>
+                    <textarea id="address" name="address" rows="2"
+                              placeholder="Alamat lengkap Anda"
+                              class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition {{ $errors->has('address') ? 'border-rose-500' : 'border-slate-700 focus:border-sky-500' }}">{{ old('address') }}</textarea>
+                    @error('address')
+                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div class="grid gap-5 sm:grid-cols-2">
+                    <div>
+                        <label for="phone" class="mb-1.5 block text-sm font-medium text-slate-300">Telepon</label>
+                        <input type="text" id="phone" name="phone" value="{{ old('phone') }}"
+                               maxlength="14" inputmode="numeric" placeholder="xxxx-xxxx-xxxx"
+                               class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition {{ $errors->has('phone') ? 'border-rose-500' : 'border-slate-700 focus:border-sky-500' }}">
+                        <p class="mt-1 text-[11px] text-slate-500">Otomatis terformat 12 digit (xxxx-xxxx-xxxx).</p>
+                        @error('phone')
+                            <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div>
+                        <label for="email" class="mb-1.5 block text-sm font-medium text-slate-300">Email</label>
+                        <input type="email" id="email" name="email" value="{{ old('email') }}"
+                               placeholder="xxx@xxx.xxx"
+                               class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition {{ $errors->has('email') ? 'border-rose-500' : 'border-slate-700 focus:border-sky-500' }}">
+                        @error('email')
+                            <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div>
+                        <label for="password" class="mb-1.5 block text-sm font-medium text-slate-300">Password</label>
+                        <input type="password" id="password" name="password"
+                               placeholder="Minimal 8 karakter"
+                               class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition {{ $errors->has('password') ? 'border-rose-500' : 'border-slate-700 focus:border-sky-500' }}">
+                        @error('password')
+                            <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div>
+                        <label for="password_confirmation" class="mb-1.5 block text-sm font-medium text-slate-300">Konfirmasi Password</label>
+                        <input type="password" id="password_confirmation" name="password_confirmation"
+                               placeholder="Ulangi password"
+                               class="w-full rounded-xl border border-slate-700 bg-slate-950/70 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition focus:border-sky-500">
+                    </div>
+
+                    <div>
+                        <label for="photo" class="mb-1.5 block text-sm font-medium text-slate-300">Upload Foto Profil</label>
+                        <input type="file" id="photo" name="photo" accept=".jpg,.jpeg,.png,.webp"
+                               class="w-full rounded-xl border bg-slate-950/70 px-3 py-2 text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-sky-300 hover:file:bg-slate-700 {{ $errors->has('photo') ? 'border-rose-500' : 'border-slate-700' }}">
+                        <p class="mt-1 text-[11px] text-slate-500">Format: JPG/JPEG/PNG/WEBP, maks. 2 MB, min. 100x100 px.</p>
+                        @error('photo')
+                            <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                        @enderror
+                        <img id="photo-preview" src="#" alt="Preview Foto"
+                             class="mt-3 hidden size-16 rounded-full border border-slate-700 object-cover">
+                    </div>
+
+                    <div>
+                        <label for="captcha" class="mb-1.5 block text-sm font-medium text-slate-300">Captcha</label>
+                        <div class="mb-2 flex items-center gap-2">
+                            <img id="captcha-img" src="{{ route('captcha.image') }}" alt="Captcha"
+                                 class="rounded-lg border border-slate-700">
+                            <button type="button" id="refresh-captcha"
+                                    class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-700">
+                                Refresh
+                            </button>
+                        </div>
+                        <input type="text" id="captcha" name="captcha" autocomplete="off"
+                               placeholder="Masukkan 5 karakter di atas"
+                               class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white uppercase placeholder-slate-500 outline-none transition {{ $errors->has('captcha') ? 'border-rose-500' : 'border-slate-700 focus:border-sky-500' }}">
+                        @error('captcha')
+                            <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                        @enderror
+                    </div>
+                </div>
+
+                <button type="submit"
+                        class="mt-2 w-full rounded-xl bg-sky-500 px-5 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-sky-500/20 transition hover:bg-sky-400">
+                    Daftar
+                </button>
+            </form>
+
+            <p class="mt-6 text-center text-sm text-slate-400">
+                Sudah punya akun?
+                <a href="{{ route('login') }}" class="font-medium text-sky-400 hover:text-sky-300 hover:underline">Login di sini</a>
+            </p>
+        </div>
+    </section>
+@endsection
+
+@push('scripts')
+    <script>
+        document.getElementById('phone')?.addEventListener('input', (e) => {
+            const digits = e.target.value.replace(/\D/g, '').slice(0, 12);
+            e.target.value = digits.match(/.{1,4}/g)?.join('-') ?? '';
+        });
+
+        document.getElementById('refresh-captcha')?.addEventListener('click', () => {
+            document.getElementById('captcha-img').src = '{{ route('captcha.image') }}?t=' + Date.now();
+        });
+
+        document.getElementById('photo')?.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            const preview = document.getElementById('photo-preview');
+            if (!file) {
+                preview?.classList.add('hidden');
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                preview.src = evt.target.result;
+                preview.classList.remove('hidden');
+            };
+            reader.readAsDataURL(file);
+        });
+    </script>
+@endpush
 </file>
 
 <file path="resources/views/components/article-card.blade.php">
@@ -14300,6 +17076,140 @@ Disallow:
 </article>
 </file>
 
+<file path="resources/views/layouts/admin.blade.php">
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>@yield('title', 'Admin Panel — SetupSpace')</title>
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
+</head>
+<body class="min-h-screen bg-slate-950 font-sans text-slate-100 antialiased print:bg-white print:text-slate-900">
+    @php
+        $admin = auth()->user();
+        $adminLinks = [
+            ['label' => 'Dashboard & Laporan', 'route' => 'admin.dashboard', 'active' => request()->routeIs('admin.dashboard')],
+            ['label' => 'Kelola User', 'route' => 'admin.users.index', 'active' => request()->routeIs('admin.users.*')],
+            ['label' => 'Kelola Galeri', 'route' => 'admin.galleries.index', 'active' => request()->routeIs('admin.galleries.*')],
+            ['label' => 'Kelola Artikel', 'route' => 'admin.articles.index', 'active' => request()->routeIs('admin.articles.*')],
+            ['label' => 'Kategori / Menu', 'route' => 'admin.categories.index', 'active' => request()->routeIs('admin.categories.*')],
+            ['label' => 'Pesan Contact', 'route' => 'admin.contacts.index', 'active' => request()->routeIs('admin.contacts.*'), 'badge' => $unreadContactsCount ?? 0],
+            ['label' => 'Profil Website', 'route' => 'admin.site-profile.edit', 'active' => request()->routeIs('admin.site-profile.*')],
+        ];
+    @endphp
+
+    <div class="flex min-h-screen">
+        <div id="admin-sidebar-overlay" class="fixed inset-0 z-30 hidden bg-slate-950/75 backdrop-blur-xs lg:hidden print:hidden"></div>
+
+        {{-- Sidebar --}}
+        <aside id="admin-sidebar"
+               class="fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 -translate-x-full flex-col border-r border-slate-800 bg-slate-900 transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 print:hidden">
+            <div class="flex h-16 items-center gap-2.5 border-b border-slate-800 px-5">
+                <a href="{{ route('admin.dashboard') }}" class="flex items-center gap-2.5 text-white">
+                    <span class="flex size-8 items-center justify-center rounded-lg bg-gradient-to-br from-amber-400 to-orange-500 text-xs font-bold text-slate-950">
+                        SS
+                    </span>
+                    <span class="text-base font-bold tracking-tight">SetupSpace</span>
+                </a>
+                <span class="ml-auto rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300 uppercase">Admin</span>
+            </div>
+
+            <nav class="flex grow flex-col gap-1 overflow-y-auto p-4">
+                @foreach ($adminLinks as $link)
+                    <a href="{{ route($link['route']) }}"
+                       class="flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-sm font-medium transition {{ $link['active'] ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30' : 'text-slate-300 hover:bg-slate-800/80 hover:text-white' }}">
+                        <span>{{ $link['label'] }}</span>
+                        @if (($link['badge'] ?? 0) > 0)
+                            <span class="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-bold text-white">{{ $link['badge'] }}</span>
+                        @endif
+                    </a>
+                @endforeach
+
+                <div class="my-3 border-t border-slate-800"></div>
+
+                <a href="{{ route('user.dashboard') }}"
+                   class="rounded-xl px-3.5 py-2.5 text-sm font-medium text-sky-300 transition hover:bg-sky-500/10">
+                    Panel Member
+                </a>
+                <a href="{{ route('home') }}"
+                   class="rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-400 transition hover:bg-slate-800/80 hover:text-white">
+                    &larr; Website Publik
+                </a>
+            </nav>
+
+            <div class="border-t border-slate-800 p-4">
+                <div class="mb-3 flex items-center gap-3">
+                    <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-sm font-bold text-amber-300">
+                        {{ strtoupper(substr($admin->name, 0, 1)) }}
+                    </span>
+                    <div class="min-w-0">
+                        <div class="truncate text-sm font-semibold text-white">{{ $admin->name }}</div>
+                        <div class="truncate text-xs text-slate-500">{{ $admin->email }}</div>
+                    </div>
+                </div>
+                <form action="{{ route('logout') }}" method="POST">
+                    @csrf
+                    <button type="submit"
+                            class="w-full rounded-xl border border-slate-700 bg-slate-950/60 px-3 py-2 text-xs font-semibold text-rose-400 transition hover:border-rose-500/40 hover:bg-rose-500/10">
+                        Logout
+                    </button>
+                </form>
+            </div>
+        </aside>
+
+        {{-- Main Content --}}
+        <div class="flex min-w-0 grow flex-col">
+            <header class="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-800/80 bg-slate-950/85 px-4 backdrop-blur-md sm:px-6 lg:px-8 print:hidden">
+                <div class="flex items-center gap-3">
+                    <button type="button" id="admin-sidebar-toggle" aria-label="Buka menu"
+                            class="inline-flex size-9 items-center justify-center rounded-lg border border-slate-800 text-slate-300 hover:bg-slate-900 lg:hidden">
+                        <svg class="size-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>
+                        </svg>
+                    </button>
+                    <h1 class="truncate text-base font-semibold text-white">@yield('header', 'Admin Dashboard')</h1>
+                </div>
+
+                @yield('header_actions')
+            </header>
+
+            <main class="grow px-4 py-6 sm:px-6 lg:px-8 print:p-0">
+                @if (session('success'))
+                    <div class="mb-6 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300 print:hidden">
+                        {{ session('success') }}
+                    </div>
+                @endif
+                @if (session('error'))
+                    <div class="mb-6 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-300 print:hidden">
+                        {{ session('error') }}
+                    </div>
+                @endif
+
+                @yield('content')
+            </main>
+        </div>
+    </div>
+
+    <script>
+        const adminSidebar = document.getElementById('admin-sidebar');
+        const adminOverlay = document.getElementById('admin-sidebar-overlay');
+        const adminToggle = document.getElementById('admin-sidebar-toggle');
+
+        adminToggle?.addEventListener('click', () => {
+            adminSidebar?.classList.remove('-translate-x-full');
+            adminOverlay?.classList.remove('hidden');
+        });
+        adminOverlay?.addEventListener('click', () => {
+            adminSidebar?.classList.add('-translate-x-full');
+            adminOverlay?.classList.add('hidden');
+        });
+    </script>
+    @stack('scripts')
+</body>
+</html>
+</file>
+
 <file path="resources/views/layouts/public.blade.php">
 <!DOCTYPE html>
 <html lang="id" class="dark scroll-smooth">
@@ -14312,11 +17222,18 @@ Disallow:
 <body class="flex min-h-screen flex-col bg-slate-950 font-sans text-slate-100 antialiased selection:bg-sky-500/30 selection:text-sky-200">
     {{-- Navbar --}}
     <header class="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md">
+        @php
+            $hasSiteLogo = $site?->logo && \Illuminate\Support\Facades\Storage::disk('public')->exists($site->logo);
+        @endphp
         <div class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
             <a href="{{ route('home') }}" class="flex shrink-0 items-center gap-2.5 text-white">
-                <span class="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-cyan-400 text-sm font-bold text-slate-950 shadow-lg shadow-sky-500/20">
-                    SS
-                </span>
+                @if ($hasSiteLogo)
+                    <img src="{{ asset('storage/'.$site->logo) }}" alt="{{ $site->site_name }}" class="size-9 shrink-0 rounded-xl object-cover">
+                @else
+                    <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-cyan-400 text-sm font-bold text-slate-950 shadow-lg shadow-sky-500/20">
+                        SS
+                    </span>
+                @endif
                 <span class="text-lg font-bold tracking-tight">{{ $site?->site_name ?? 'SetupSpace' }}</span>
             </a>
 
@@ -14419,9 +17336,13 @@ Disallow:
         <div class="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-3 lg:px-8">
             <div class="flex flex-col gap-3">
                 <div class="flex items-center gap-2.5 text-white">
-                    <span class="flex size-8 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-cyan-400 text-xs font-bold text-slate-950">
-                        SS
-                    </span>
+                    @if ($hasSiteLogo)
+                        <img src="{{ asset('storage/'.$site->logo) }}" alt="{{ $site->site_name }}" class="size-8 shrink-0 rounded-lg object-cover">
+                    @else
+                        <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-cyan-400 text-xs font-bold text-slate-950">
+                            SS
+                        </span>
+                    @endif
                     <span class="text-base font-bold">{{ $site?->site_name ?? 'SetupSpace' }}</span>
                 </div>
                 <p class="max-w-sm text-sm leading-relaxed text-slate-400">
@@ -16407,6 +19328,13 @@ Artisan::command('inspire', function () {
 <file path="routes/web.php">
 <?php
 
+use App\Http\Controllers\Admin\ArticleController as AdminArticleController;
+use App\Http\Controllers\Admin\CategoryController as AdminCategoryController;
+use App\Http\Controllers\Admin\ContactController as AdminContactController;
+use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
+use App\Http\Controllers\Admin\GalleryController as AdminGalleryController;
+use App\Http\Controllers\Admin\SiteProfileController as AdminSiteProfileController;
+use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\PublicController;
 use App\Http\Controllers\User\ArticleController as UserArticleController;
@@ -16432,7 +19360,9 @@ Route::get('/captcha-image', [AuthController::class, 'captchaImage'])->name('cap
 // Auth (hanya untuk yang belum login)
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
-    Route::post('/login', [AuthController::class, 'login'])->name('login.post');
+    Route::post('/login', [AuthController::class, 'login'])
+        ->middleware('throttle:login')
+        ->name('login.post');
 
     Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
     Route::post('/register', [AuthController::class, 'register'])->name('register.post');
@@ -16442,30 +19372,6 @@ Route::middleware('guest')->group(function () {
 Route::post('/logout', [AuthController::class, 'logout'])
     ->middleware('auth')
     ->name('logout');
-
-// Segmen 2: User Login (sementara berupa closure)
-Route::middleware(['auth', 'role:user,admin'])
-    ->prefix('user')
-    ->name('user.')
-    ->group(function () {
-        Route::get('/dashboard', function () {
-            return 'Halo User: '.auth()->user()->name.
-                   ' | <form method="POST" action="'.route('logout').'" style="display:inline">'.
-                   csrf_field().'<button type="submit">Logout</button></form>';
-        })->name('dashboard');
-    });
-
-// Segmen 3: Admin (sementara berupa closure)
-Route::middleware(['auth', 'role:admin'])
-    ->prefix('admin')
-    ->name('admin.')
-    ->group(function () {
-        Route::get('/dashboard', function () {
-            return 'Halo Admin: '.auth()->user()->name.
-                   ' | <form method="POST" action="'.route('logout').'" style="display:inline">'.
-                   csrf_field().'<button type="submit">Logout</button></form>';
-        })->name('dashboard');
-    });
 
 // Segmen 2: User Login
 Route::middleware(['auth', 'role:user,admin'])
@@ -16479,6 +19385,27 @@ Route::middleware(['auth', 'role:user,admin'])
 
         Route::resource('galleries', UserGalleryController::class)->except(['show']);
         Route::resource('articles', UserArticleController::class)->except(['show']);
+    });
+
+// Segmen 3: Admin
+Route::middleware(['auth', 'role:admin'])
+    ->prefix('admin')
+    ->name('admin.')
+    ->group(function () {
+        Route::get('/dashboard', [AdminDashboardController::class, 'index'])->name('dashboard');
+
+        Route::resource('users', AdminUserController::class)->except(['show']);
+        Route::resource('galleries', AdminGalleryController::class)->except(['show']);
+        Route::resource('articles', AdminArticleController::class)->except(['show']);
+        Route::resource('categories', AdminCategoryController::class)->except(['show']);
+
+        Route::get('/contacts', [AdminContactController::class, 'index'])->name('contacts.index');
+        Route::get('/contacts/{contact}', [AdminContactController::class, 'show'])->name('contacts.show');
+        Route::patch('/contacts/{contact}/toggle-read', [AdminContactController::class, 'toggleRead'])->name('contacts.toggle');
+        Route::delete('/contacts/{contact}', [AdminContactController::class, 'destroy'])->name('contacts.destroy');
+
+        Route::get('/site-profile', [AdminSiteProfileController::class, 'edit'])->name('site-profile.edit');
+        Route::put('/site-profile', [AdminSiteProfileController::class, 'update'])->name('site-profile.update');
     });
 </file>
 
@@ -16546,6 +19473,199 @@ test('the application returns a successful response', function () {
 });
 </file>
 
+<file path="tests/Feature/SetupSpaceTest.php">
+<?php
+
+use App\Models\Article;
+use App\Models\Category;
+use App\Models\Contact;
+use App\Models\Gallery;
+use App\Models\SiteProfile;
+use App\Models\User;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+
+beforeEach(function () {
+    $this->withoutVite();
+});
+
+it('renders home page and hides draft articles from guests', function () {
+    SiteProfile::query()->create([
+        'site_name' => 'SetupSpace',
+        'about_text' => 'Platform komunitas desk setup.',
+    ]);
+    $user = User::factory()->create();
+    $category = Category::query()->create([
+        'name' => 'Desk Setup',
+        'slug' => 'desk-setup',
+        'type' => 'all',
+    ]);
+    $published = Article::query()->create([
+        'user_id' => $user->id,
+        'category_id' => $category->id,
+        'title' => 'Artikel Terbit Publik',
+        'slug' => 'artikel-terbit-publik',
+        'content' => 'Konten artikel yang sudah siap dibaca semua orang.',
+        'status' => 'published',
+        'views' => 0,
+    ]);
+    $draft = Article::query()->create([
+        'user_id' => $user->id,
+        'category_id' => $category->id,
+        'title' => 'Artikel Draft Rahasia',
+        'slug' => 'artikel-draft-rahasia',
+        'content' => 'Konten masih dalam tahap penulisan.',
+        'status' => 'draft',
+        'views' => 0,
+    ]);
+
+    $this->get(route('home'))
+        ->assertOk()
+        ->assertSee($published->title)
+        ->assertDontSee($draft->title);
+
+    $this->get(route('article.show', $draft))->assertNotFound();
+
+    $this->get(route('article.show', $published))->assertOk();
+    expect($published->fresh()->views)->toBe(1);
+});
+
+it('escapes html in gallery titles rendered on public gallery page', function () {
+    $user = User::factory()->create();
+    $category = Category::query()->create([
+        'name' => 'Desk Setup',
+        'slug' => 'desk-setup',
+        'type' => 'all',
+    ]);
+    Gallery::query()->create([
+        'user_id' => $user->id,
+        'category_id' => $category->id,
+        'title' => "Setup <script>alert('xss')</script>",
+        'slug' => 'setup-xss-test',
+        'image' => 'galleries/missing.jpg',
+        'description' => 'Deskripsi aman untuk pengujian escaping.',
+    ]);
+
+    $response = $this->get(route('gallery.index'))->assertOk();
+
+    expect($response->getContent())
+        ->toContain('&lt;script&gt;')
+        ->not->toContain("<script>alert('xss')</script>");
+});
+
+it('registers a new member with valid indonesian phone, captcha, and photo', function () {
+    Storage::fake('public');
+
+    $photo = UploadedFile::fake()->image('avatar.jpg', 200, 200);
+
+    $response = $this->withSession(['captcha_code' => 'AB12C'])
+        ->post(route('register.post'), [
+            'name' => 'Bima Sakti',
+            'npm' => 'DEV-2026-099',
+            'address' => 'Jl. Merdeka No. 10, Bandung',
+            'phone' => '0812-3456-7890',
+            'email' => 'bima@setupspace.test',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'captcha' => 'ab12c',
+            'photo' => $photo,
+        ]);
+
+    $response->assertRedirectToRoute('login');
+
+    $user = User::query()->where('email', 'bima@setupspace.test')->first();
+    expect($user)->not->toBeNull();
+    expect($user->role)->toBe('user');
+    Storage::disk('public')->assertExists($user->photo);
+});
+
+it('rejects registration with old 16-digit phone format or invalid captcha', function () {
+    Storage::fake('public');
+
+    $response = $this->withSession(['captcha_code' => 'ZX98Y'])
+        ->post(route('register.post'), [
+            'name' => 'Bima Sakti',
+            'npm' => 'DEV-2026-100',
+            'address' => 'Jl. Merdeka No. 10, Bandung',
+            'phone' => '0812-3456-7890-1234',
+            'email' => 'bima2@setupspace.test',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'captcha' => 'SALAH',
+            'photo' => UploadedFile::fake()->image('avatar.jpg', 200, 200),
+        ]);
+
+    $response->assertSessionHasErrors(['phone', 'captcha']);
+    $this->assertDatabaseMissing('users', ['email' => 'bima2@setupspace.test']);
+});
+
+it('forbids members from editing another members gallery or opening admin panel', function () {
+    $owner = User::factory()->create();
+    $otherUser = User::factory()->create();
+    $category = Category::query()->create([
+        'name' => 'PC Build',
+        'slug' => 'pc-build',
+        'type' => 'all',
+    ]);
+    $gallery = Gallery::query()->create([
+        'user_id' => $owner->id,
+        'category_id' => $category->id,
+        'title' => 'PC Milik Owner',
+        'slug' => 'pc-milik-owner',
+        'image' => 'galleries/pc.jpg',
+        'description' => 'Rakit PC pribadi milik user lain.',
+    ]);
+
+    $this->actingAs($otherUser)
+        ->get(route('user.galleries.edit', $gallery))
+        ->assertForbidden();
+
+    $this->actingAs($otherUser)
+        ->get(route('admin.dashboard'))
+        ->assertForbidden();
+});
+
+it('redirects guests to login when visiting protected dashboards', function () {
+    $this->get(route('user.dashboard'))->assertRedirectToRoute('login');
+    $this->get(route('admin.dashboard'))->assertRedirectToRoute('login');
+});
+
+it('marks contact message as read when opened by admin and blocks deleting used category', function () {
+    $admin = User::factory()->admin()->create();
+    $category = Category::query()->create([
+        'name' => 'Custom Keyboard',
+        'slug' => 'custom-keyboard',
+        'type' => 'all',
+    ]);
+    Gallery::query()->create([
+        'user_id' => $admin->id,
+        'category_id' => $category->id,
+        'title' => 'Keyboard Uji',
+        'slug' => 'keyboard-uji',
+        'image' => 'galleries/kb.jpg',
+        'description' => 'Deskripsi keyboard untuk uji relasi kategori.',
+    ]);
+    $contact = Contact::query()->create([
+        'name' => 'Pengunjung',
+        'email' => 'pengunjung@example.com',
+        'subject' => 'Pertanyaan',
+        'message' => 'Halo admin, ini pesan uji coba.',
+        'is_read' => false,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.contacts.show', $contact))
+        ->assertOk();
+    expect($contact->fresh()->is_read)->toBeTrue();
+
+    $this->actingAs($admin)
+        ->delete(route('admin.categories.destroy', $category))
+        ->assertRedirectToRoute('admin.categories.index')
+        ->assertSessionHas('error');
+    $this->assertModelExists($category);
+});
+</file>
+
 <file path="tests/Unit/ExampleTest.php">
 <?php
 
@@ -16572,7 +19692,7 @@ use Tests\TestCase;
 */
 
 pest()->extend(TestCase::class)
- // ->use(RefreshDatabase::class)
+    ->use(RefreshDatabase::class)
     ->in('Feature');
 
 /*
