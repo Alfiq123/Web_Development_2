@@ -5,7 +5,7 @@
 
 @section('header_actions')
     <button type="button" onclick="window.print()"
-            class="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-amber-500/60 hover:text-amber-300">
+            class="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition hover:border-amber-500/60 hover:text-amber-700 dark:hover:text-amber-300">
         Cetak Laporan
     </button>
 @endsection
@@ -20,36 +20,36 @@
 
         {{-- Kartu Statistik Laporan --}}
         <section class="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 print:border-slate-300 print:bg-white">
-                <div class="text-xs font-medium text-slate-400 print:text-slate-600">Total User ({{ $stats['total_members'] }} Member)</div>
-                <div class="mt-2 text-3xl font-bold text-white print:text-slate-900">{{ number_format($stats['total_users']) }}</div>
+            <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-5 print:border-slate-300 print:bg-white">
+                <div class="text-xs font-medium text-slate-600 dark:text-slate-400 print:text-slate-600">Total User ({{ $stats['total_members'] }} Member)</div>
+                <div class="mt-2 text-3xl font-bold text-slate-900 dark:text-white print:text-slate-900">{{ number_format($stats['total_users']) }}</div>
             </div>
-            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 print:border-slate-300 print:bg-white">
-                <div class="text-xs font-medium text-slate-400 print:text-slate-600">Total Galeri Setup</div>
-                <div class="mt-2 text-3xl font-bold text-sky-400 print:text-slate-900">{{ number_format($stats['total_galleries']) }}</div>
+            <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-5 print:border-slate-300 print:bg-white">
+                <div class="text-xs font-medium text-slate-600 dark:text-slate-400 print:text-slate-600">Total Galeri Setup</div>
+                <div class="mt-2 text-3xl font-bold text-sky-600 dark:text-sky-400 print:text-slate-900">{{ number_format($stats['total_galleries']) }}</div>
             </div>
-            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 print:border-slate-300 print:bg-white">
-                <div class="text-xs font-medium text-slate-400 print:text-slate-600">Artikel ({{ $stats['published_articles'] }} Terbit / {{ $stats['draft_articles'] }} Draft)</div>
-                <div class="mt-2 text-3xl font-bold text-cyan-400 print:text-slate-900">{{ number_format($stats['total_articles']) }}</div>
+            <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-5 print:border-slate-300 print:bg-white">
+                <div class="text-xs font-medium text-slate-600 dark:text-slate-400 print:text-slate-600">Artikel ({{ $stats['published_articles'] }} Terbit / {{ $stats['draft_articles'] }} Draft)</div>
+                <div class="mt-2 text-3xl font-bold text-cyan-600 dark:text-cyan-400 print:text-slate-900">{{ number_format($stats['total_articles']) }}</div>
             </div>
-            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 print:border-slate-300 print:bg-white">
-                <div class="text-xs font-medium text-slate-400 print:text-slate-600">Total Pembaca / {{ $stats['unread_contacts'] }} Pesan Baru</div>
-                <div class="mt-2 text-3xl font-bold text-amber-400 print:text-slate-900">{{ number_format($stats['total_views']) }}</div>
+            <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-5 print:border-slate-300 print:bg-white">
+                <div class="text-xs font-medium text-slate-600 dark:text-slate-400 print:text-slate-600">Total Pembaca / {{ $stats['unread_contacts'] }} Pesan Baru</div>
+                <div class="mt-2 text-3xl font-bold text-amber-600 dark:text-amber-400 print:text-slate-900">{{ number_format($stats['total_views']) }}</div>
             </div>
         </section>
 
         {{-- Grafik --}}
         <section class="grid gap-6 lg:grid-cols-3">
-            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 lg:col-span-2 print:border-slate-300 print:bg-white">
-                <h2 class="text-sm font-semibold text-white print:text-slate-900">Konten Baru 6 Bulan Terakhir</h2>
+            <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-6 lg:col-span-2 print:border-slate-300 print:bg-white">
+                <h2 class="text-sm font-semibold text-slate-900 dark:text-white print:text-slate-900">Konten Baru 6 Bulan Terakhir</h2>
                 <p class="mt-0.5 text-xs text-slate-500">Perbandingan unggahan Galeri &amp; Artikel per bulan.</p>
                 <div class="relative mt-4 h-72">
                     <canvas id="monthlyChart"></canvas>
                 </div>
             </div>
 
-            <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 print:border-slate-300 print:bg-white">
-                <h2 class="text-sm font-semibold text-white print:text-slate-900">Distribusi per Kategori</h2>
+            <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-6 print:border-slate-300 print:bg-white">
+                <h2 class="text-sm font-semibold text-slate-900 dark:text-white print:text-slate-900">Distribusi per Kategori</h2>
                 <p class="mt-0.5 text-xs text-slate-500">Gabungan jumlah Galeri &amp; Artikel.</p>
                 <div class="relative mt-4 h-72">
                     <canvas id="categoryChart"></canvas>
@@ -59,26 +59,26 @@
 
         {{-- Tabel Artikel Populer & User Terbaru --}}
         <section class="grid gap-6 xl:grid-cols-2">
-            <div class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70 print:border-slate-300 print:bg-white">
-                <div class="flex items-center justify-between border-b border-slate-800 px-5 py-4 print:border-slate-300">
-                    <h2 class="text-sm font-semibold text-white print:text-slate-900">5 Artikel Terpopuler</h2>
-                    <a href="{{ route('admin.articles.index') }}" class="text-xs font-medium text-amber-400 hover:underline print:hidden">Lihat semua &rarr;</a>
+            <div class="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 print:border-slate-300 print:bg-white">
+                <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-5 py-4 print:border-slate-300">
+                    <h2 class="text-sm font-semibold text-slate-900 dark:text-white print:text-slate-900">5 Artikel Terpopuler</h2>
+                    <a href="{{ route('admin.articles.index') }}" class="text-xs font-medium text-amber-600 dark:text-amber-400 hover:underline print:hidden">Lihat semua &rarr;</a>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left text-xs">
-                        <thead class="bg-slate-900 text-slate-400 uppercase print:bg-slate-100 print:text-slate-700">
+                        <thead class="bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-400 uppercase print:bg-slate-100 print:text-slate-700">
                             <tr>
                                 <th class="px-5 py-3">Judul</th>
                                 <th class="px-5 py-3">Penulis</th>
                                 <th class="px-5 py-3 text-right">Dibaca</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-slate-800/80 print:divide-slate-200">
+                        <tbody class="divide-y divide-slate-200 dark:divide-slate-800/80 print:divide-slate-200">
                             @forelse ($topArticles as $article)
                                 <tr>
-                                    <td class="max-w-[220px] truncate px-5 py-3 font-medium text-slate-100 print:text-slate-900">{{ $article->title }}</td>
-                                    <td class="whitespace-nowrap px-5 py-3 text-slate-400 print:text-slate-700">{{ $article->user->name }}</td>
-                                    <td class="whitespace-nowrap px-5 py-3 text-right font-semibold text-cyan-400 print:text-slate-900">{{ number_format($article->views) }}</td>
+                                    <td class="max-w-[220px] truncate px-5 py-3 font-medium text-slate-900 dark:text-slate-100 print:text-slate-900">{{ $article->title }}</td>
+                                    <td class="whitespace-nowrap px-5 py-3 text-slate-600 dark:text-slate-400 print:text-slate-700">{{ $article->user->name }}</td>
+                                    <td class="whitespace-nowrap px-5 py-3 text-right font-semibold text-cyan-600 dark:text-cyan-400 print:text-slate-900">{{ number_format($article->views) }}</td>
                                 </tr>
                             @empty
                                 <tr>
@@ -90,33 +90,33 @@
                 </div>
             </div>
 
-            <div class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70 print:border-slate-300 print:bg-white">
-                <div class="flex items-center justify-between border-b border-slate-800 px-5 py-4 print:border-slate-300">
-                    <h2 class="text-sm font-semibold text-white print:text-slate-900">5 User Terbaru</h2>
-                    <a href="{{ route('admin.users.index') }}" class="text-xs font-medium text-amber-400 hover:underline print:hidden">Kelola user &rarr;</a>
+            <div class="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 print:border-slate-300 print:bg-white">
+                <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-5 py-4 print:border-slate-300">
+                    <h2 class="text-sm font-semibold text-slate-900 dark:text-white print:text-slate-900">5 User Terbaru</h2>
+                    <a href="{{ route('admin.users.index') }}" class="text-xs font-medium text-amber-600 dark:text-amber-400 hover:underline print:hidden">Kelola user &rarr;</a>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left text-xs">
-                        <thead class="bg-slate-900 text-slate-400 uppercase print:bg-slate-100 print:text-slate-700">
+                        <thead class="bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-400 uppercase print:bg-slate-100 print:text-slate-700">
                             <tr>
                                 <th class="px-5 py-3">Nama / NPM</th>
                                 <th class="px-5 py-3">Role</th>
                                 <th class="px-5 py-3 text-right">Karya</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-slate-800/80 print:divide-slate-200">
+                        <tbody class="divide-y divide-slate-200 dark:divide-slate-800/80 print:divide-slate-200">
                             @forelse ($recentUsers as $user)
                                 <tr>
                                     <td class="px-5 py-3">
-                                        <div class="font-medium text-slate-100 print:text-slate-900">{{ $user->name }}</div>
+                                        <div class="font-medium text-slate-900 dark:text-slate-100 print:text-slate-900">{{ $user->name }}</div>
                                         <div class="text-[11px] text-slate-500">{{ $user->npm }}</div>
                                     </td>
                                     <td class="whitespace-nowrap px-5 py-3">
-                                        <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase {{ $user->isAdmin() ? 'bg-amber-500/15 text-amber-300' : 'bg-sky-500/15 text-sky-300' }}">
+                                        <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase {{ $user->isAdmin() ? 'bg-amber-100/80 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300' : 'bg-sky-100/80 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300' }}">
                                             {{ $user->role }}
                                         </span>
                                     </td>
-                                    <td class="whitespace-nowrap px-5 py-3 text-right text-slate-300 print:text-slate-700">
+                                    <td class="whitespace-nowrap px-5 py-3 text-right text-slate-700 dark:text-slate-300 print:text-slate-700">
                                         {{ $user->galleries_count }} Setup / {{ $user->articles_count }} Artikel
                                     </td>
                                 </tr>
@@ -132,14 +132,14 @@
         </section>
 
         {{-- Pesan Contact Terbaru --}}
-        <section class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70 print:hidden">
-            <div class="flex items-center justify-between border-b border-slate-800 px-5 py-4">
-                <h2 class="text-sm font-semibold text-white">Pesan Contact Us Terbaru</h2>
-                <a href="{{ route('admin.contacts.index') }}" class="text-xs font-medium text-amber-400 hover:underline">Buka kotak masuk &rarr;</a>
+        <section class="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 print:hidden">
+            <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-5 py-4">
+                <h2 class="text-sm font-semibold text-slate-900 dark:text-white">Pesan Contact Us Terbaru</h2>
+                <a href="{{ route('admin.contacts.index') }}" class="text-xs font-medium text-amber-600 dark:text-amber-400 hover:underline">Buka kotak masuk &rarr;</a>
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-xs">
-                    <thead class="bg-slate-900 text-slate-400 uppercase">
+                    <thead class="bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-400 uppercase">
                         <tr>
                             <th class="px-5 py-3">Pengirim</th>
                             <th class="px-5 py-3">Subjek</th>
@@ -147,17 +147,17 @@
                             <th class="px-5 py-3 text-right">Tanggal</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-800/80">
+                    <tbody class="divide-y divide-slate-200 dark:divide-slate-800/80">
                         @forelse ($recentContacts as $contact)
-                            <tr class="hover:bg-slate-800/40">
-                                <td class="px-5 py-3 font-medium text-slate-100">{{ $contact->name }}</td>
+                            <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                                <td class="px-5 py-3 font-medium text-slate-900 dark:text-slate-100">{{ $contact->name }}</td>
                                 <td class="max-w-sm truncate px-5 py-3">
-                                    <a href="{{ route('admin.contacts.show', $contact) }}" class="text-slate-300 hover:text-amber-300">
+                                    <a href="{{ route('admin.contacts.show', $contact) }}" class="text-slate-700 dark:text-slate-300 hover:text-amber-700 dark:hover:text-amber-300">
                                         {{ $contact->subject }}
                                     </a>
                                 </td>
                                 <td class="whitespace-nowrap px-5 py-3">
-                                    <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold {{ $contact->is_read ? 'bg-slate-700/60 text-slate-300' : 'bg-rose-500/15 text-rose-300' }}">
+                                    <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold {{ $contact->is_read ? 'bg-slate-200 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300' : 'bg-rose-100/80 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300' }}">
                                         {{ $contact->is_read ? 'Sudah Dibaca' : 'Baru' }}
                                     </span>
                                 </td>
@@ -182,7 +182,15 @@
         const monthlyData = {{ Illuminate\Support\Js::from($monthlyChart) }};
         const categoryData = {{ Illuminate\Support\Js::from($categoryChart) }};
 
-        new Chart(document.getElementById('monthlyChart'), {
+        const getChartColors = (isDark = document.documentElement.classList.contains('dark')) => ({
+            tick: isDark ? '#94a3b8' : '#475569',
+            grid: isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(148, 163, 184, 0.28)',
+            legend: isDark ? '#cbd5e1' : '#334155',
+        });
+
+        const initialColors = getChartColors();
+
+        const monthlyChart = new Chart(document.getElementById('monthlyChart'), {
             type: 'bar',
             data: {
                 labels: monthlyData.labels,
@@ -190,13 +198,13 @@
                     {
                         label: 'Galeri Setup',
                         data: monthlyData.galleries,
-                        backgroundColor: 'rgba(56, 189, 248, 0.8)',
+                        backgroundColor: 'rgba(56, 189, 248, 0.85)',
                         borderRadius: 6,
                     },
                     {
                         label: 'Artikel',
                         data: monthlyData.articles,
-                        backgroundColor: 'rgba(245, 158, 11, 0.8)',
+                        backgroundColor: 'rgba(245, 158, 11, 0.85)',
                         borderRadius: 6,
                     }
                 ]
@@ -207,21 +215,21 @@
                 scales: {
                     y: {
                         beginAtZero: true,
-                        ticks: { stepSize: 1, color: '#94a3b8' },
-                        grid: { color: 'rgba(148, 163, 184, 0.12)' }
+                        ticks: { stepSize: 1, color: initialColors.tick },
+                        grid: { color: initialColors.grid }
                     },
                     x: {
-                        ticks: { color: '#94a3b8' },
+                        ticks: { color: initialColors.tick },
                         grid: { display: false }
                     }
                 },
                 plugins: {
-                    legend: { labels: { color: '#cbd5e1' } }
+                    legend: { labels: { color: initialColors.legend } }
                 }
             }
         });
 
-        new Chart(document.getElementById('categoryChart'), {
+        const categoryChart = new Chart(document.getElementById('categoryChart'), {
             type: 'doughnut',
             data: {
                 labels: categoryData.labels,
@@ -242,9 +250,29 @@
                 responsive: true,
                 maintainAspectRatio: false,
                 plugins: {
-                    legend: { position: 'bottom', labels: { color: '#cbd5e1', padding: 14 } }
+                    legend: { position: 'bottom', labels: { color: initialColors.legend, padding: 14 } }
                 }
             }
         });
+
+        const syncChartTheme = (isDark) => {
+            const colors = getChartColors(isDark);
+            monthlyChart.options.scales.y.ticks.color = colors.tick;
+            monthlyChart.options.scales.y.grid.color = colors.grid;
+            monthlyChart.options.scales.x.ticks.color = colors.tick;
+            monthlyChart.options.plugins.legend.labels.color = colors.legend;
+            monthlyChart.update();
+
+            categoryChart.options.plugins.legend.labels.color = colors.legend;
+            categoryChart.update();
+        };
+
+        window.addEventListener('theme-changed', (e) => {
+            syncChartTheme(e.detail.theme === 'dark');
+        });
+
+        // Pastikan teks grafik tetap terbaca jelas saat dicetak
+        window.addEventListener('beforeprint', () => syncChartTheme(false));
+        window.addEventListener('afterprint', () => syncChartTheme(document.documentElement.classList.contains('dark')));
     </script>
 @endpush

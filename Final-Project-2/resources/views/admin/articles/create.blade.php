@@ -4,76 +4,76 @@
 @section('header', 'Tambah Artikel Baru')
 
 @section('content')
-    <div class="max-w-3xl rounded-2xl border border-slate-800 bg-slate-900/70 p-6 sm:p-8">
+    <div class="max-w-3xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-6 sm:p-8">
         <form action="{{ route('admin.articles.store') }}" method="POST" enctype="multipart/form-data" class="flex flex-col gap-5" novalidate>
             @csrf
 
             <div>
-                <label for="title" class="mb-1.5 block text-sm font-medium text-slate-300">Judul Artikel</label>
+                <label for="title" class="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">Judul Artikel</label>
                 <input type="text" id="title" name="title" value="{{ old('title') }}"
-                       class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('title') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                       class="w-full rounded-xl border bg-white dark:bg-slate-950/70 px-4 py-2.5 text-sm text-slate-900 dark:text-white outline-none {{ $errors->has('title') ? 'border-rose-500' : 'border-slate-300 dark:border-slate-700 focus:border-amber-500' }}">
                 @error('title')
-                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    <p class="mt-1 text-xs text-rose-600 dark:text-rose-400">{{ $message }}</p>
                 @enderror
             </div>
 
             <div class="grid gap-5 sm:grid-cols-3">
                 <div>
-                    <label for="user_id" class="mb-1.5 block text-sm font-medium text-slate-300">Penulis</label>
+                    <label for="user_id" class="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">Penulis</label>
                     <select id="user_id" name="user_id"
-                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('user_id') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                            class="w-full rounded-xl border bg-white dark:bg-slate-950/70 px-4 py-2.5 text-sm text-slate-900 dark:text-white outline-none {{ $errors->has('user_id') ? 'border-rose-500' : 'border-slate-300 dark:border-slate-700 focus:border-amber-500' }}">
                         @foreach ($users as $user)
                             <option value="{{ $user->id }}" @selected(old('user_id', auth()->id()) == $user->id)>{{ $user->name }}</option>
                         @endforeach
                     </select>
                     @error('user_id')
-                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                        <p class="mt-1 text-xs text-rose-600 dark:text-rose-400">{{ $message }}</p>
                     @enderror
                 </div>
 
                 <div>
-                    <label for="category_id" class="mb-1.5 block text-sm font-medium text-slate-300">Kategori</label>
+                    <label for="category_id" class="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">Kategori</label>
                     <select id="category_id" name="category_id"
-                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('category_id') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                            class="w-full rounded-xl border bg-white dark:bg-slate-950/70 px-4 py-2.5 text-sm text-slate-900 dark:text-white outline-none {{ $errors->has('category_id') ? 'border-rose-500' : 'border-slate-300 dark:border-slate-700 focus:border-amber-500' }}">
                         <option value="">-- Pilih Kategori --</option>
                         @foreach ($categories as $category)
                             <option value="{{ $category->id }}" @selected(old('category_id') == $category->id)>{{ $category->name }}</option>
                         @endforeach
                     </select>
                     @error('category_id')
-                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                        <p class="mt-1 text-xs text-rose-600 dark:text-rose-400">{{ $message }}</p>
                     @enderror
                 </div>
 
                 <div>
-                    <label for="status" class="mb-1.5 block text-sm font-medium text-slate-300">Status</label>
+                    <label for="status" class="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">Status</label>
                     <select id="status" name="status"
-                            class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm text-white outline-none {{ $errors->has('status') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">
+                            class="w-full rounded-xl border bg-white dark:bg-slate-950/70 px-4 py-2.5 text-sm text-slate-900 dark:text-white outline-none {{ $errors->has('status') ? 'border-rose-500' : 'border-slate-300 dark:border-slate-700 focus:border-amber-500' }}">
                         <option value="published" @selected(old('status', 'published') === 'published')>Terbit</option>
                         <option value="draft" @selected(old('status') === 'draft')>Draft</option>
                     </select>
                     @error('status')
-                        <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                        <p class="mt-1 text-xs text-rose-600 dark:text-rose-400">{{ $message }}</p>
                     @enderror
                 </div>
             </div>
 
             <div>
-                <label for="thumbnail" class="mb-1.5 block text-sm font-medium text-slate-300">Thumbnail (Opsional)</label>
+                <label for="thumbnail" class="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">Thumbnail (Opsional)</label>
                 <input type="file" id="thumbnail" name="thumbnail" accept=".jpg,.jpeg,.png,.webp"
-                       class="w-full rounded-xl border bg-slate-950/70 px-3 py-2 text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-amber-300 {{ $errors->has('thumbnail') ? 'border-rose-500' : 'border-slate-700' }}">
+                       class="w-full rounded-xl border bg-white dark:bg-slate-950/70 px-3 py-2 text-sm text-slate-700 dark:text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 dark:file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-amber-700 dark:file:text-amber-300 {{ $errors->has('thumbnail') ? 'border-rose-500' : 'border-slate-300 dark:border-slate-700' }}">
                 @error('thumbnail')
-                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    <p class="mt-1 text-xs text-rose-600 dark:text-rose-400">{{ $message }}</p>
                 @enderror
-                <img id="thumbnail-preview" src="#" alt="Preview" class="mt-3 hidden aspect-video max-h-52 w-auto rounded-xl border border-slate-700 object-cover">
+                <img id="thumbnail-preview" src="#" alt="Preview" class="mt-3 hidden aspect-video max-h-52 w-auto rounded-xl border border-slate-300 dark:border-slate-700 object-cover">
             </div>
 
             <div>
-                <label for="content" class="mb-1.5 block text-sm font-medium text-slate-300">Isi Artikel</label>
+                <label for="content" class="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">Isi Artikel</label>
                 <textarea id="content" name="content" rows="10"
-                          class="w-full rounded-xl border bg-slate-950/70 px-4 py-2.5 text-sm leading-relaxed text-white outline-none {{ $errors->has('content') ? 'border-rose-500' : 'border-slate-700 focus:border-amber-500' }}">{{ old('content') }}</textarea>
+                          class="w-full rounded-xl border bg-white dark:bg-slate-950/70 px-4 py-2.5 text-sm leading-relaxed text-slate-900 dark:text-white outline-none {{ $errors->has('content') ? 'border-rose-500' : 'border-slate-300 dark:border-slate-700 focus:border-amber-500' }}">{{ old('content') }}</textarea>
                 @error('content')
-                    <p class="mt-1 text-xs text-rose-400">{{ $message }}</p>
+                    <p class="mt-1 text-xs text-rose-600 dark:text-rose-400">{{ $message }}</p>
                 @enderror
             </div>
 
@@ -81,7 +81,7 @@
                 <button type="submit" class="rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-400">
                     Simpan Artikel
                 </button>
-                <a href="{{ route('admin.articles.index') }}" class="rounded-xl border border-slate-700 px-5 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800">
+                <a href="{{ route('admin.articles.index') }}" class="rounded-xl border border-slate-300 dark:border-slate-700 px-5 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">
                     Batal
                 </a>
             </div>
