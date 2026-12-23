@@ -1,5 +1,12 @@
 <?php
 
+use App\Http\Controllers\Admin\ArticleController as AdminArticleController;
+use App\Http\Controllers\Admin\CategoryController as AdminCategoryController;
+use App\Http\Controllers\Admin\ContactController as AdminContactController;
+use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
+use App\Http\Controllers\Admin\GalleryController as AdminGalleryController;
+use App\Http\Controllers\Admin\SiteProfileController as AdminSiteProfileController;
+use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\PublicController;
 use App\Http\Controllers\User\ArticleController as UserArticleController;
@@ -36,30 +43,6 @@ Route::post('/logout', [AuthController::class, 'logout'])
     ->middleware('auth')
     ->name('logout');
 
-// Segmen 2: User Login (sementara berupa closure)
-Route::middleware(['auth', 'role:user,admin'])
-    ->prefix('user')
-    ->name('user.')
-    ->group(function () {
-        Route::get('/dashboard', function () {
-            return 'Halo User: '.auth()->user()->name.
-                   ' | <form method="POST" action="'.route('logout').'" style="display:inline">'.
-                   csrf_field().'<button type="submit">Logout</button></form>';
-        })->name('dashboard');
-    });
-
-// Segmen 3: Admin (sementara berupa closure)
-Route::middleware(['auth', 'role:admin'])
-    ->prefix('admin')
-    ->name('admin.')
-    ->group(function () {
-        Route::get('/dashboard', function () {
-            return 'Halo Admin: '.auth()->user()->name.
-                   ' | <form method="POST" action="'.route('logout').'" style="display:inline">'.
-                   csrf_field().'<button type="submit">Logout</button></form>';
-        })->name('dashboard');
-    });
-
 // Segmen 2: User Login
 Route::middleware(['auth', 'role:user,admin'])
     ->prefix('user')
@@ -72,4 +55,25 @@ Route::middleware(['auth', 'role:user,admin'])
 
         Route::resource('galleries', UserGalleryController::class)->except(['show']);
         Route::resource('articles', UserArticleController::class)->except(['show']);
+    });
+
+// Segmen 3: Admin
+Route::middleware(['auth', 'role:admin'])
+    ->prefix('admin')
+    ->name('admin.')
+    ->group(function () {
+        Route::get('/dashboard', [AdminDashboardController::class, 'index'])->name('dashboard');
+
+        Route::resource('users', AdminUserController::class)->except(['show']);
+        Route::resource('galleries', AdminGalleryController::class)->except(['show']);
+        Route::resource('articles', AdminArticleController::class)->except(['show']);
+        Route::resource('categories', AdminCategoryController::class)->except(['show']);
+
+        Route::get('/contacts', [AdminContactController::class, 'index'])->name('contacts.index');
+        Route::get('/contacts/{contact}', [AdminContactController::class, 'show'])->name('contacts.show');
+        Route::patch('/contacts/{contact}/toggle-read', [AdminContactController::class, 'toggleRead'])->name('contacts.toggle');
+        Route::delete('/contacts/{contact}', [AdminContactController::class, 'destroy'])->name('contacts.destroy');
+
+        Route::get('/site-profile', [AdminSiteProfileController::class, 'edit'])->name('site-profile.edit');
+        Route::put('/site-profile', [AdminSiteProfileController::class, 'update'])->name('site-profile.update');
     });
